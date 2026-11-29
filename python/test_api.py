@@ -349,6 +349,64 @@ class SignUpAndLogin(ApiTest):
         r = self.client.post("/auth/login", json={"email": "jordan@example.com", "password": PASSWORD})
         self.assertEqual((r.status_code, r.json()["detail"]), (403, "this account is suspended, contact support"))
 
+    def test_a_login_gets_no_session_if_the_password_is_reset_or_the_account_suspended_while_it_is_checked(self):
+        # Checking a password is slow on purpose. A reset or a suspension landing in that time has already ended the
+        # account's sessions, so a session made after it would outlive it.
+        h, _ = self.candidate()
+        uid = self.client.get("/me", headers=h).json()["user_id"]
+        self.client.post("/auth/password-reset/request", json={"email": "jordan@example.com"})
+        reset_token = self.token_from_email("jordan@example.com", "reset-password")
+        real = auth.verify_password
+
+        def sessions():
+            conn = dl.connect(self.db)
+            try:
+                return conn.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ?", (uid,)).fetchone()[0]
+            finally:
+                conn.close()
+
+        def lands_after_the_check(other_request):
+            def check_then_land(password, stored):
+                ok = real(password, stored)  # the password is right...
+                conn = dl.connect(self.db)
+                try:
+                    other_request(conn)  # ...and then the other request lands, before the session is made
+                finally:
+                    conn.close()
+                return ok
+            return check_then_land
+
+        def reset(conn):
+            auth.reset_password(conn, reset_token, "Fresh-Pass-2029-x")
+
+        def suspend(conn):
+            with conn:
+                conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (uid,))
+                conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))  # what a suspension does
+
+        with mock.patch.object(auth, "verify_password", lands_after_the_check(reset)):
+            r = self.client.post("/auth/login", json={"email": "jordan@example.com", "password": PASSWORD})
+        self.assertEqual((r.status_code, sessions()), (401, 0), r.text)  # the old password no longer gets in
+
+        self.login("jordan@example.com", "Fresh-Pass-2029-x")  # the new one does
+        with mock.patch.object(auth, "verify_password", lands_after_the_check(suspend)):
+            r = self.client.post("/auth/login", json={"email": "jordan@example.com", "password": "Fresh-Pass-2029-x"})
+        self.assertEqual((r.status_code, sessions()), (403, 0), r.text)
+
+    def test_a_login_reads_the_account_again_only_after_taking_the_write_lock(self):
+        # Read before the lock, the answer could change before the session is written. The delete takes the lock.
+        self.candidate()
+        statements = []
+        conn = dl.connect(self.db)
+        try:
+            conn.set_trace_callback(statements.append)
+            auth.login(conn, "jordan@example.com", PASSWORD, "10.0.0.1")
+        finally:
+            conn.close()
+        lock = next(i for i, s in enumerate(statements) if s.startswith("DELETE FROM sessions"))
+        reread = next(i for i, s in enumerate(statements) if s.startswith("SELECT password_hash, is_active FROM users"))
+        self.assertLess(lock, reread)
+
     def test_admin_invites_admin(self):
         ch, _ = self.candidate()
         self.assertEqual(self.client.post("/admin/admins", json={"email": "x@example.com"}, headers=ch).status_code, 403)

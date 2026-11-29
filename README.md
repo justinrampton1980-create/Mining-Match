@@ -1,7 +1,7 @@
 # Mining-Match
 Mining candidate matching and employer shortlisting platform
 
-**Start here:** [STATUS.md](STATUS.md) says what's built and tested and what isn't. [docs/INSTALL.md](docs/INSTALL.md) sets it up, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers hosting (including Bluehost), [SECURITY.md](SECURITY.md) and [docs/PRIVACY_AND_CONTRACTS.md](docs/PRIVACY_AND_CONTRACTS.md) cover safeguards, and [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md) is for reviewers.
+**Start here:** [STATUS.md](STATUS.md) says what's built and tested and what isn't. [docs/INSTALL.md](docs/INSTALL.md) sets it up, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers hosting (including Bluehost), [docs/LAUNCH_PLAN.md](docs/LAUNCH_PLAN.md) lists what's left before launch and who does it, [SECURITY.md](SECURITY.md) and [docs/PRIVACY_AND_CONTRACTS.md](docs/PRIVACY_AND_CONTRACTS.md) cover safeguards, and [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md) is for reviewers.
 
 ## What's in this repository
 
@@ -243,7 +243,7 @@ Clients send `Authorization: Bearer <token>` from `/auth/login`. Errors: 400 bad
 
 **Data export.** `GET /me/export` returns a ZIP of everything held about the signed-in user (`data.json`, `README.txt` and their uploaded files), limited to 5 an hour. `GET /admin/users/{user_id}/export` does the same for any user, for admins. Both are logged. See `python/data_export.py` for exactly what's included and left out.
 
-**Employer closure.** `POST /employers/{employer_id}/close` with `{"password": ...}` (the employer) or `{"reason": ...}` (an admin). Refused with 409 while an invoice is unpaid or scheduled. See `access_control.close_employer` for what's removed and what's kept.
+**Employer closure.** `POST /employers/{employer_id}/close` with `{"password": ...}` (the employer) or `{"reason": ...}` (an admin). Refused with 409 while an invoice is unpaid or scheduled. See `access_control.close_employer` for what's removed and what's kept. Admins can still record a hire or an invoice against a closed employer (so a later fee isn't lost); nothing is emailed to it.
 
 ## Web app
 

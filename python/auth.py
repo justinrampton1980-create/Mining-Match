@@ -396,13 +396,24 @@ def login(conn, email: str, password: str, ip: str) -> dict:
             return two_factor.start_challenge(conn, row["id"], row["password_hash"])
         except two_factor.TwoFactorError:  # the password was changed or reset while it was being checked
             raise InvalidCredentials("wrong email or password") from None
-    return _start_session(conn, row["id"], row["role"])
+    return _start_session(conn, row["id"], row["role"], password_hash=row["password_hash"])
 
 
-def _insert_session(conn, user_id: str, role: str) -> dict:
-    """Make a session row. Doesn't commit: the caller's transaction decides when it comes into being."""
+def _insert_session(conn, user_id: str, role: str, *, password_hash: Optional[str] = None) -> dict:
+    """Make a session row. Doesn't commit: the caller's transaction decides when it comes into being.
+
+    password_hash: for a password login, the stored hash the password was just checked against. Checking a password
+    takes a while (on purpose), and a password change, a reset or a suspension can land in that time. Each of them
+    ends the account's sessions, so one made after them would outlive them. The delete below takes the write lock, so
+    the account is read under it: if the hash is no longer the same, or the account was suspended, no session is made."""
     token, now = secrets.token_urlsafe(32), clock()
     conn.execute("DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?", (user_id, now))
+    if password_hash is not None:
+        account = conn.execute("SELECT password_hash, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        if account is None or account["password_hash"] != password_hash:
+            raise InvalidCredentials("wrong email or password")
+        if not account["is_active"]:
+            raise AccountSuspended("this account is suspended, contact support")
     conn.execute(
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
         (_hash_token(token), user_id, now, now + SESSION_MAX_SECONDS, now),
@@ -410,9 +421,9 @@ def _insert_session(conn, user_id: str, role: str) -> dict:
     return {"token": token, "expires_at": now + SESSION_MAX_SECONDS, "user_id": user_id, "role": role}
 
 
-def _start_session(conn, user_id: str, role: str) -> dict:
+def _start_session(conn, user_id: str, role: str, *, password_hash: Optional[str] = None) -> dict:
     with conn:
-        return _insert_session(conn, user_id, role)
+        return _insert_session(conn, user_id, role, password_hash=password_hash)
 
 
 # ----------------------------------------------------------- two-factor (admins)
