@@ -58,3 +58,44 @@ grouped by their first few words.
 ```
 python3 -m unittest test_statement_transfers
 ```
+
+---
+
+## Scan for unusual transactions (`scan_statement.py`)
+
+Reads the same CSV and checks **every** row, not just transfers, then writes a review folder.
+
+```
+python3 scan_statement.py private/statement.csv --own 063-000-12345678 --own "Jane Smith"
+```
+
+Output goes to `private/flagged/`:
+
+- `report.html`: open in a browser. Flagged rows, highest severity first, with the reasons.
+- `flagged_transactions.csv`: the same rows, for a spreadsheet.
+- `by_payee.csv`: totals per payee that was flagged.
+
+What it flags:
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| Repeated small payments | medium | several payments of `--small` or less to one payee within `--window-days` (possible splitting) |
+| Escalating payments | high | payments to one payee keep rising, and the last is at least 3x the first |
+| Large first payment to new payee | medium / high | first payment to a payee in this statement is at least `--large` (high at 2x) |
+| Large cash withdrawal | high | cash withdrawal of `--large` or more (ATM or branch) |
+| Cash withdrawn at branch | medium | any branch / over-the-counter withdrawal |
+| Unusual amount | medium | outgoing amount far above this statement's typical amount |
+| Burst of new payees | medium | five or more new payees within 7 days |
+| Money in then out | medium | money in, and almost the same amount out within 3 days |
+
+Thresholds: `--large` (default 1000), `--small` (default 500), `--window-days` (default 30).
+
+Flags are prompts to check a transaction, not proof of wrongdoing. "First payment to a new payee" only means first within this statement, so use a longer statement to get a better baseline.
+
+Try the sample:
+
+```
+python3 scan_statement.py sample_scan.csv --own "Jane Smith" --own 87654321 --out-dir private/sample-review
+```
+
+Tests: `python3 -m unittest test_scan_statement test_statement_transfers`
