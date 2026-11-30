@@ -401,7 +401,9 @@ def _receipt_links(receipt: extract.Receipt, rows: list[Row]) -> tuple[list[int]
 
 # ---------- output ----------
 
-def write_folder(res: Result, out_dir: Path, receipts: Iterable[extract.Receipt] = ()) -> dict[str, Path]:
+def write_folder(res: Result, out_dir: Path, receipts: Iterable[extract.Receipt] = (),
+                 stats: Optional[dict[str, tuple[int, int]]] = None,
+                 problems: Iterable[str] = ()) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     flagged = res.flagged()
     receipts = list(receipts)
@@ -457,11 +459,11 @@ def write_folder(res: Result, out_dir: Path, receipts: Iterable[extract.Receipt]
         })
 
     html_path = out_dir / "report.html"
-    html_path.write_text(_render_html(res, evidence), encoding="utf-8")
+    html_path.write_text(_render_html(res, evidence, stats or {}, list(problems)), encoding="utf-8")
     return {"report": html_path, "transactions": csv_path, "all": all_path, "payees": payee_path}
 
 
-def _report_data(res: Result, evidence: list[dict]) -> dict:
+def _report_data(res: Result, evidence: list[dict], stats: dict, problems: list[str]) -> dict:
     rows = []
     for r in res.rows:
         flags = res.flags.get(r.idx, [])
@@ -471,11 +473,14 @@ def _report_data(res: Result, evidence: list[dict]) -> dict:
             "note": r.note, "own": r.own, "sev": res.top_severity(r.idx) if flags else "",
             "reasons": [f.reason for f in flags],
         })
-    return {"rows": rows, "receipts": evidence, "generated": date.today().isoformat()}
+    files = [{"name": n, "read": a, "dupes": b} for n, (a, b) in stats.items()]
+    return {"rows": rows, "receipts": evidence, "generated": date.today().isoformat(),
+            "files": files, "problems": problems}
 
 
-def _render_html(res: Result, evidence: list[dict]) -> str:
-    data = json.dumps(_report_data(res, evidence)).replace("</", "<\\/")
+def _render_html(res: Result, evidence: list[dict], stats: Optional[dict] = None,
+                 problems: Optional[list[str]] = None) -> str:
+    data = json.dumps(_report_data(res, evidence, stats or {}, problems or [])).replace("</", "<\\/")
     return (_TEMPLATE.replace("/*DATA*/null", data))
 
 
@@ -514,6 +519,13 @@ tr.picked td{background:var(--pick)}
 .form label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:3px}
 .form label input,.form label select,.form label textarea{color:var(--fg)}
 .wide{grid-column:1/-1}
+.warn{border:1px solid var(--medium);border-radius:8px;padding:8px 12px;margin:8px 0}
+.files{font-size:13px;margin:4px 0 0;padding-left:18px}
+details.add{margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+details.add summary{cursor:pointer;color:var(--accent)} details.add .form{margin:10px 0}
+td input,td select{width:100%;min-width:0;padding:4px 6px} td .acts{display:flex;gap:6px;flex-wrap:wrap}
+button.small{padding:3px 10px;font-size:13px}
+.fixed{color:var(--accent);font-size:12px}
 #police{display:none;background:#fff;color:#000;padding:24px;border:1px solid var(--line);border-radius:8px;margin-top:16px}
 #police h1{font-size:20px} #police table{font-size:13px} #police th{background:#eee;color:#000;position:static}
 #police .details th{width:38%}
@@ -528,7 +540,8 @@ tr.picked td{background:var(--pick)}
 <h1>Statement review</h1>
 <p class="muted" id="summary"></p>
 <p class="muted">Flags are prompts to check, not proof. Rows marked <span class="note">check</span> were read from a picture or
-had to be guessed. Compare them with your original statement before giving the list to anyone.</p>
+had to be guessed. Compare them with your original statement, and press <b>Fix</b> to correct anything read wrongly.</p>
+<div id="filesPanel"></div>
 
 <h2>1. Tick the transactions you did not make</h2>
 <div class="bar">
@@ -543,8 +556,18 @@ had to be guessed. Compare them with your original statement before giving the l
   <span id="pickedInfo" class="muted"></span>
 </div>
 <div class="scroll"><table>
-<thead><tr><th>Not me</th><th>Date</th><th>Amount</th><th>Description</th><th>Why flagged</th><th>From file</th></tr></thead>
+<thead><tr><th>Not me</th><th>Date</th><th>Amount</th><th>Description</th><th>Why flagged</th><th>From file</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table></div>
+<details class="add"><summary>Add a transaction that is missing</summary>
+<div class="form">
+  <label>Date<input type="date" id="addDate"></label>
+  <label>Amount taken out<input id="addAmount" inputmode="decimal" placeholder="e.g. 500.00"></label>
+  <label>Type<select id="addKind"><option value="cash">Cash withdrawal</option><option value="transfer">Transfer</option>
+    <option value="other">Card / other</option></select></label>
+  <label class="wide">Description, as on the statement<input id="addDesc" placeholder="e.g. ATM WITHDRAWAL 0231 CENTRAL ST PERTH"></label>
+</div>
+<button id="addBtn">Add it and tick "Not me"</button> <span id="addMsg" class="note"></span>
+</details>
 
 <h2>2. Receipts and screenshots</h2>
 <p class="muted" id="evHelp"></p>
@@ -573,7 +596,7 @@ had to be guessed. Compare them with your original statement before giving the l
   <button id="make">Make police list</button>
   <button id="print" class="secondary" disabled>Print or save as PDF</button>
   <button id="csv" class="secondary">Download ticked rows (CSV)</button>
-  <button id="clear" class="secondary">Clear ticks and details</button>
+  <button id="clear" class="secondary">Start again</button>
 </div>
 </div>
 
@@ -583,7 +606,7 @@ had to be guessed. Compare them with your original statement before giving the l
 <script>
 const DATA = /*DATA*/null;
 const KEY = "statement-review-v1:" + DATA.rows.length + ":" + (DATA.rows[0] ? DATA.rows[0].date : "");
-let state = {notMe: {}, evidence: {}, form: {}};
+let state = {notMe: {}, evidence: {}, form: {}, edits: {}, added: []};
 try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) state = Object.assign(state, s); } catch (e) {}
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
@@ -595,7 +618,26 @@ function el(tag, attrs, ...kids){
   return e;
 }
 const fmtDate = iso => { if (!iso) return ""; const [y,m,d] = iso.split("-"); return `${d}/${m}/${y}`; };
-const picked = () => DATA.rows.filter(r => state.notMe[r.id]);
+const KIND_LABEL = {cash: "Cash withdrawal", transfer: "Transfer", other: "Card / other"};
+function allRows(){
+  const base = DATA.rows.map(r => state.edits[r.id] ? Object.assign({}, r, state.edits[r.id], {edited: true}) : r);
+  const added = state.added.map(a => Object.assign({sev: "", reasons: [], note: "", channel: "", source: "added by me", added: true}, a));
+  return base.concat(added).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+const picked = () => allRows().filter(r => state.notMe[r.id]);
+function parseAmount(text){
+  const t = String(text || "").replace(/[$,\s]/g, "");
+  return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) > 0 ? Number(t).toFixed(2) : null;
+}
+
+function filesPanel(){
+  const box = document.getElementById("filesPanel"); box.replaceChildren();
+  if (DATA.files.length) box.append(el("div", {class: "muted", text: "Files read:"}),
+    el("ul", {class: "files"}, ...DATA.files.map(f => el("li", {text: `${f.name}: ${f.read} transactions` +
+      (f.dupes ? ` (${f.dupes} also in another file, shown once)` : "")}))));
+  if (DATA.problems.length) box.append(el("div", {class: "warn"}, el("b", {text: "Some files could not be read fully:"}),
+    el("ul", {class: "files"}, ...DATA.problems.map(p => el("li", {text: p})))));
+}
 
 function summary(){
   const flagged = DATA.rows.filter(r => r.sev).length;
@@ -609,7 +651,7 @@ function renderRows(){
   const f = document.getElementById("filter").value;
   const q = document.getElementById("search").value.trim().toLowerCase();
   const body = document.getElementById("rows"); body.replaceChildren();
-  const list = DATA.rows.filter(r => {
+  const list = allRows().filter(r => {
     if (q && !r.desc.toLowerCase().includes(q)) return false;
     if (f === "cash") return r.kind === "cash" && Number(r.amount) < 0;
     if (f === "flagged") return !!r.sev;
@@ -617,8 +659,9 @@ function renderRows(){
     if (f === "picked") return !!state.notMe[r.id];
     return true;
   });
-  if (!list.length) body.append(el("tr", {}, el("td", {colspan: 6, class: "muted", text: "Nothing to show with this filter."})));
+  if (!list.length) body.append(el("tr", {}, el("td", {colspan: 7, class: "muted", text: "Nothing to show with this filter."})));
   for (const r of list){
+    if (editing === r.id){ body.append(editorRow(r)); continue; }
     const box = el("input", {type: "checkbox", "aria-label": "Not me: " + r.desc});
     box.checked = !!state.notMe[r.id];
     box.addEventListener("change", () => { if (box.checked) state.notMe[r.id] = true; else delete state.notMe[r.id];
@@ -628,10 +671,55 @@ function renderRows(){
     const tr = el("tr", {class: state.notMe[r.id] ? "picked" : ""},
       el("td", {}, box), el("td", {text: fmtDate(r.date)}),
       el("td", {class: "num", text: (Number(r.amount) < 0 ? "-" : "+") + money(r.amount)}),
-      el("td", {}, r.desc, r.note ? el("div", {class: "note", text: "check: " + r.note}) : null),
-      why, el("td", {class: "muted", text: r.source}));
+      el("td", {}, r.desc,
+        r.edited ? el("div", {class: "fixed", text: "corrected by you"}) : r.note ? el("div", {class: "note", text: "check: " + r.note}) : null),
+      why, el("td", {class: "muted", text: r.source}),
+      el("td", {}, el("button", {class: "secondary small", type: "button", "aria-label": "Fix " + r.desc}, "Fix")));
+    tr.lastChild.firstChild.addEventListener("click", () => { editing = r.id; renderRows(); });
     body.append(tr);
   }
+}
+
+let editing = null;
+function editorRow(r){
+  const date = el("input", {type: "date", value: r.date, "aria-label": "Date"});
+  const amt = el("input", {value: money(r.amount).replace(/,/g, ""), inputmode: "decimal", "aria-label": "Amount"});
+  const dir = el("select", {"aria-label": "Money in or out"}, el("option", {value: "out", text: "Out"}), el("option", {value: "in", text: "In"}));
+  dir.value = Number(r.amount) < 0 ? "out" : "in";
+  const desc = el("input", {value: r.desc, "aria-label": "Description"});
+  const msg = el("div", {class: "note"});
+  const saveBtn = el("button", {class: "small", type: "button"}, "Save");
+  const cancel = el("button", {class: "secondary small", type: "button"}, "Cancel");
+  const acts = el("div", {class: "acts"}, saveBtn, cancel);
+  saveBtn.addEventListener("click", () => {
+    const a = parseAmount(amt.value);
+    if (!date.value || !a || !desc.value.trim()){ msg.textContent = "Enter a date, an amount like 500.00, and a description."; return; }
+    const change = {date: date.value, amount: (dir.value === "out" ? "-" : "") + a, desc: desc.value.trim()};
+    if (r.added){ Object.assign(state.added.find(x => x.id === r.id), change); }
+    else state.edits[r.id] = change;
+    editing = null; save(); renderRows(); summary();
+  });
+  cancel.addEventListener("click", () => { editing = null; renderRows(); });
+  if (r.edited){ const undo = el("button", {class: "secondary small", type: "button"}, "Undo fix");
+    undo.addEventListener("click", () => { delete state.edits[r.id]; editing = null; save(); renderRows(); summary(); }); acts.append(undo); }
+  if (r.added){ const del = el("button", {class: "secondary small", type: "button"}, "Remove");
+    del.addEventListener("click", () => { state.added = state.added.filter(x => x.id !== r.id); delete state.notMe[r.id];
+      editing = null; save(); renderRows(); summary(); }); acts.append(del); }
+  return el("tr", {class: "picked"}, el("td", {}), el("td", {}, date), el("td", {}, dir, amt),
+    el("td", {colspan: 3}, desc, msg), el("td", {}, acts));
+}
+
+function addTransaction(){
+  const msg = document.getElementById("addMsg");
+  const date = document.getElementById("addDate").value, a = parseAmount(document.getElementById("addAmount").value);
+  const desc = document.getElementById("addDesc").value.trim(), kind = document.getElementById("addKind").value;
+  if (!date || !a || !desc){ msg.textContent = "Enter a date, an amount like 500.00, and a description."; return; }
+  const id = "a" + Date.now();
+  state.added.push({id, date, amount: "-" + a, desc, kind, payee: desc.slice(0, 40)});
+  state.notMe[id] = true; save();
+  for (const k of ["addDate", "addAmount", "addDesc"]) document.getElementById(k).value = "";
+  msg.textContent = "Added and ticked.";
+  document.getElementById("filter").value = "picked"; renderRows(); summary();
 }
 
 function renderEvidence(){
@@ -671,8 +759,8 @@ function makePolice(){
     el("thead", {}, el("tr", {}, ...["#","Date","Amount","Description (as on statement)","Type","Source document"].map(h => el("th", {text: h})))),
     el("tbody", {}, ...p.map((r,i) => el("tr", {},
       el("td", {text: i+1}), el("td", {text: fmtDate(r.date)}), el("td", {class: "num", text: "$" + money(r.amount)}),
-      el("td", {text: r.desc}), el("td", {text: r.kind === "cash" ? (r.channel === "branch" ? "Branch cash withdrawal" : "Cash withdrawal") : r.kind === "transfer" ? "Transfer" : "Card / other"}),
-      el("td", {text: r.source})))),
+      el("td", {text: r.desc}), el("td", {text: r.kind === "cash" ? (r.channel === "branch" ? "Branch cash withdrawal" : "Cash withdrawal") : KIND_LABEL[r.kind] || "Card / other"}),
+      el("td", {text: r.source + (r.edited ? " (corrected by me)" : "")})))),
     el("tfoot", {}, el("tr", {}, el("td", {}), el("td", {}, el("b", {text: "Total"})),
       el("td", {class: "num"}, el("b", {text: "$" + money(total)})), el("td", {colspan: 3}))));
   const detail = [["Name", F.name], ["Contact", F.contact], ["Address", F.address], ["Bank", F.bank],
@@ -715,15 +803,51 @@ document.getElementById("make").addEventListener("click", makePolice);
 document.getElementById("print").addEventListener("click", () => window.print());
 document.getElementById("csv").addEventListener("click", downloadCsv);
 document.getElementById("clear").addEventListener("click", () => {
-  if (!confirm("Clear all ticks and the details you typed?")) return;
-  state = {notMe: {}, evidence: {}, form: {}}; save(); bindForm(); renderRows(); renderEvidence(); summary();
+  if (!confirm("Clear all ticks, fixes, added rows and the details you typed?")) return;
+  state = {notMe: {}, evidence: {}, form: {}, edits: {}, added: []}; editing = null; save(); bindForm(); renderRows(); renderEvidence(); summary();
   document.getElementById("police").style.display = "none";
 });
 if (!DATA.rows.some(r => r.kind === "cash" && Number(r.amount) < 0)) document.getElementById("filter").value = "flagged";
-bindForm(); renderRows(); renderEvidence(); summary();
+document.getElementById("addBtn").addEventListener("click", addTransaction);
+bindForm(); filesPanel(); renderRows(); renderEvidence(); summary();
 </script>
 </body></html>
 """
+
+
+# ---------- one complete scan ----------
+
+@dataclass
+class ScanOutcome:
+    ok: bool
+    message: str                            # one-line summary or the reason it failed
+    files: dict[str, Path] = field(default_factory=dict)
+    stats: dict[str, tuple[int, int]] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+    result: Optional[Result] = None
+    receipts: list = field(default_factory=list)
+
+
+def run_scan(statements: list[Path], receipt_files: list[Path], out_dir: Path,
+             own_items: Iterable[str] = (), cfg: Optional[Config] = None, us_dates: bool = False,
+             debits_positive: bool = False, problems: Optional[list[str]] = None) -> ScanOutcome:
+    """Read statements and receipts, flag, and write the review folder."""
+    problems = list(problems or [])
+    if not statements:
+        return ScanOutcome(False, "No statements were given. Supported: " + ", ".join(sorted(extract.SUPPORTED_EXT)),
+                           problems=problems)
+    stats: dict[str, tuple[int, int]] = {}
+    rows = read_statements(statements, us_dates, debits_positive, own_items, problems, stats)
+    receipts, more = read_receipts(receipt_files, us_dates)
+    problems += more
+    if not rows:
+        return ScanOutcome(False, "No transactions could be read from the statements.", stats=stats,
+                           problems=problems, receipts=receipts)
+    res = scan(rows, cfg or Config())
+    files = write_folder(res, out_dir, receipts, stats, problems)
+    msg = (f"Read {len(rows)} transactions from {len(stats)} statement file(s) and "
+           f"{len(receipts)} receipt(s). Flagged {len(res.flagged())}.")
+    return ScanOutcome(True, msg, files, stats, problems, res, receipts)
 
 
 # ---------- command line ----------
@@ -760,23 +884,18 @@ def main(argv: Optional[list[str]] = None) -> int:
               f"Supported: {', '.join(sorted(extract.SUPPORTED_EXT))}", file=sys.stderr)
         return 2
 
-    stats: dict[str, tuple[int, int]] = {}
-    rows = read_statements(statements, args.us_dates, args.debits_positive, args.own, problems, stats)
-    receipts, more = read_receipts(receipt_files, args.us_dates)
-    problems += more
-
-    for msg in problems:
-        print(f"warning: {msg}", file=sys.stderr)
-    if not rows:
-        print("error: no transactions could be read from the statements", file=sys.stderr)
-        return 1
-
     cfg = Config(large=args.large, small=args.small, window_days=args.window_days)
-    res = scan(rows, cfg)
-    files = write_folder(res, args.out_dir, receipts)
+    out = run_scan(statements, receipt_files, args.out_dir, args.own, cfg, args.us_dates,
+                   args.debits_positive, problems)
+    for msg in out.problems:
+        print(f"warning: {msg}", file=sys.stderr)
+    if not out.ok:
+        print(f"error: {out.message}", file=sys.stderr)
+        return 1
+    res, files = out.result, out.files
     flagged = res.flagged()
-    print(f"Read {len(rows)} transactions from {len(stats)} statement file(s) and {len(receipts)} receipt(s).")
-    for name, (n, dupes) in stats.items():
+    print(f"Read {len(res.rows)} transactions from {len(out.stats)} statement file(s) and {len(out.receipts)} receipt(s).")
+    for name, (n, dupes) in out.stats.items():
         extra = f" ({dupes} already in another file, kept once)" if dupes else ""
         print(f"  {name}: {n} transactions{extra}")
     print(f"Flagged {len(flagged)}.")

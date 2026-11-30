@@ -52,12 +52,44 @@ def open_image(path: Path):
     return Image.open(path)
 
 
+WINDOWS_TESSERACT = (
+    Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+    Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+)
+
+
+def _point_at_tesseract(pytesseract) -> None:
+    """The Windows installer does not always add Tesseract to PATH; look in its usual folder."""
+    import shutil
+    if shutil.which("tesseract") is None:
+        for candidate in WINDOWS_TESSERACT:
+            if candidate.exists():
+                pytesseract.pytesseract.tesseract_cmd = str(candidate)
+                return
+
+
+def ocr_available() -> tuple[bool, str]:
+    """(True, "") if pictures can be read, else (False, what to install)."""
+    try:
+        import pytesseract
+        import PIL  # noqa: F401
+    except ImportError:
+        return False, INSTALL_HINT
+    _point_at_tesseract(pytesseract)
+    try:
+        pytesseract.get_tesseract_version()
+    except Exception:
+        return False, INSTALL_HINT
+    return True, ""
+
+
 def ocr_image(img) -> str:
     try:
         import pytesseract
         from PIL import ImageOps, ImageStat
     except ImportError as exc:
         raise MissingTool(INSTALL_HINT) from exc
+    _point_at_tesseract(pytesseract)
 
     img = ImageOps.exif_transpose(img)
     gray = img.convert("L")
