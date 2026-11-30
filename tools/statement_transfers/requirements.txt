@@ -1,0 +1,7 @@
+# Only needed for PDFs, screenshots and photos. CSV statements need nothing extra.
+pdfplumber>=0.11      # text PDFs
+pypdfium2>=4.30       # scanned PDFs and receipt previews
+Pillow>=10.0          # pictures
+pytesseract>=0.3.10   # OCR; also install the Tesseract program (see README)
+pillow-heif>=0.18     # iPhone .heic photos (optional)
+reportlab>=4.0        # only for make_samples.py

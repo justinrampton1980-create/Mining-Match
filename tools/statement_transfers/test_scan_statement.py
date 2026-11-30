@@ -123,3 +123,59 @@ class SampleAndOutputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FolderWorkflowTests(unittest.TestCase):
+    def test_csv_inbox_dedupes_and_reports(self):
+        import json
+        import re as _re
+        from scan_statement import gather_inputs, read_statements
+        csv_text = HEADER + "2026-01-01,ATM WITHDRAWAL 0231,500.00,\n2026-01-02,BRANCH CASH WITHDRAWAL,2500.00,\n"
+        with tempfile.TemporaryDirectory() as d:
+            inbox = Path(d) / "inbox"
+            (inbox / "statements").mkdir(parents=True)
+            (inbox / "statements" / "a.csv").write_text(csv_text, encoding="utf-8")
+            (inbox / "statements" / "b.csv").write_text(csv_text, encoding="utf-8")   # overlapping export
+            statements, receipts, problems = gather_inputs([inbox], [])
+            self.assertEqual(len(statements), 2)
+            self.assertEqual((receipts, problems), ([], []))
+            stats = {}
+            rows = read_statements(statements, stats=stats, problems=[])
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(stats, {"a.csv": (2, 0), "b.csv": (2, 2)})
+            files = write_folder(scan(rows), Path(d) / "out")
+            page = files["report"].read_text(encoding="utf-8")
+            data = json.loads(_re.search(r"const DATA = (.*?);\n", page).group(1))
+            self.assertEqual(len(data["rows"]), 2)
+            self.assertEqual(data["rows"][1]["sev"], "high")
+            self.assertIn("Make police list", page)
+            self.assertTrue(files["all"].exists())
+
+    def test_unreadable_file_is_reported_not_fatal(self):
+        from scan_statement import read_statements
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "bad.csv"
+            bad.write_text("nothing useful here\n", encoding="utf-8")
+            problems = []
+            self.assertEqual(read_statements([bad], problems=problems), [])
+            self.assertEqual(len(problems), 1)
+
+
+@unittest.skipUnless(
+    __import__("shutil").which("tesseract") and __import__("importlib").util.find_spec("pytesseract"),
+    "Tesseract OCR not installed")
+class FullInboxTests(unittest.TestCase):
+    def test_all_formats_and_evidence(self):
+        import make_samples
+        from scan_statement import gather_inputs, read_receipts, read_statements
+        with tempfile.TemporaryDirectory() as d:
+            make_samples.make_all(Path(d) / "inbox")
+            statements, receipt_files, problems = gather_inputs([Path(d) / "inbox"], [])
+            self.assertEqual(problems, [])
+            rows = read_statements(statements, own_items=["Jane Smith"])
+            receipts, _ = read_receipts(receipt_files)
+            files = write_folder(scan(rows), Path(d) / "out", receipts)
+            self.assertEqual(len(rows), 12)    # 8 from the PDFs + 4 from the screenshots, duplicates dropped
+            self.assertEqual({r.source for r in rows}, {"november_statement.pdf", "app_screenshot.png"})
+            self.assertTrue((Path(d) / "out" / "evidence" / "receipt-01.jpg").exists())
+            self.assertIn("GOLDFIELDS SERVO", files["report"].read_text(encoding="utf-8"))

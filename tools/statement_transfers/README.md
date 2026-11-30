@@ -1,10 +1,10 @@
 # Statement transfers
 
-A small, standalone script that reads a CSV export of your bank statement, finds the
+Standalone scripts that read your bank statements (CSV, PDF, screenshots) and receipts. `statement_transfers.py` reads a CSV export of your bank statement, finds the
 transfers that went to other accounts, and groups them by who received the money.
 
-It is separate from the Mining Match platform. It runs locally, sends nothing anywhere,
-and needs only Python 3.9+ (no packages).
+They are separate from the Mining Match platform. They run locally, send nothing anywhere,
+and CSV needs only Python 3.9+ (PDFs and pictures need the packages in `requirements.txt`).
 
 ## Use
 
@@ -61,41 +61,91 @@ python3 -m unittest test_statement_transfers
 
 ---
 
-## Scan for unusual transactions (`scan_statement.py`)
+## Scan statements and make a police list (`scan_statement.py`)
 
-Reads the same CSV and checks **every** row, not just transfers, then writes a review folder.
+Works with **PDF statements** (normal or scanned), **CSV exports**, **screenshots of your
+banking app** (light or dark mode) and **photos or PDFs of receipts**. Everything runs on
+your own computer.
 
-```
-python3 scan_statement.py private/statement.csv --own 063-000-12345678 --own "Jane Smith"
-```
+### Set up once
 
-Output goes to `private/flagged/`:
+1. Install Python 3.9 or newer.
+2. Install Tesseract, the program that reads text from pictures:
+   - Windows: the installer from https://github.com/UB-Mannheim/tesseract/wiki
+   - Mac: `brew install tesseract`
+   - Linux: `sudo apt install tesseract-ocr`
+3. In this folder run `pip install -r requirements.txt`.
 
-- `report.html`: open in a browser. Flagged rows, highest severity first, with the reasons.
-- `flagged_transactions.csv`: the same rows, for a spreadsheet.
-- `by_payee.csv`: totals per payee that was flagged.
+CSV statements work without steps 2 and 3.
 
-What it flags:
+### Each time
+
+1. Run `python3 scan_statement.py` once. It creates `private/inbox/statements/` and
+   `private/inbox/receipts/`.
+2. Put your statements (PDF, CSV, screenshots) in `statements/`, and receipts, ATM slips or
+   anything showing where you were in `receipts/`. Overlapping statements are fine:
+   duplicate rows are kept once.
+3. Run `python3 scan_statement.py --own "Your Name"` again.
+4. Open `private/flagged/report.html` in a browser, then:
+   - **Tick "Not me"** on every transaction you did not make. The list starts on cash
+     withdrawals; switch the filter to see flagged rows, all money out, or everything.
+   - **Tick the receipts** that show where you really were.
+   - **Fill in your details** (name, bank, last 4 digits, where you were).
+   - Press **Make police list**, then **Print or save as PDF**.
+
+Your ticks and details are remembered in that browser, so you can come back to it.
+
+The police list has your details, a numbered table of the transactions (date, amount,
+description exactly as on the statement, source file), the total, where you were, the
+receipts you ticked with pictures, and a declaration with signature and date lines.
+
+Other options: name files directly (`python3 scan_statement.py nov.pdf shot.png --receipt slip.jpg`),
+`--out-dir`, `--us-dates`, `--large`, `--small`, `--window-days`.
+
+Files written to `private/flagged/`:
+
+- `report.html`: the review page and police list
+- `flagged_transactions.csv`, `all_transactions.csv`, `by_payee.csv`
+- `evidence/`: copies of your receipts
+
+### What it flags
 
 | Rule | Severity | Meaning |
 |---|---|---|
-| Repeated small payments | medium | several payments of `--small` or less to one payee within `--window-days` (possible splitting) |
-| Escalating payments | high | payments to one payee keep rising, and the last is at least 3x the first |
-| Large first payment to new payee | medium / high | first payment to a payee in this statement is at least `--large` (high at 2x) |
-| Large cash withdrawal | high | cash withdrawal of `--large` or more (ATM or branch) |
+| Repeated small payments | medium | several payments of `--small` or less to one payee within `--window-days` |
+| Escalating payments | high | payments to one payee keep rising, last at least 3x the first |
+| Large first payment to new payee | medium / high | first payment to a payee is at least `--large` (high at 2x) |
+| Large cash withdrawal | high | cash withdrawal of `--large` or more |
 | Cash withdrawn at branch | medium | any branch / over-the-counter withdrawal |
-| Unusual amount | medium | outgoing amount far above this statement's typical amount |
+| Unusual amount | medium | outgoing amount far above the statement's typical amount |
 | Burst of new payees | medium | five or more new payees within 7 days |
 | Money in then out | medium | money in, and almost the same amount out within 3 days |
 
-Thresholds: `--large` (default 1000), `--small` (default 500), `--window-days` (default 30).
+Defaults: `--large 1000`, `--small 500`, `--window-days 30`. Flags are prompts to check, not
+proof. The list you give police is the rows **you** tick, flagged or not.
 
-Flags are prompts to check a transaction, not proof of wrongdoing. "First payment to a new payee" only means first within this statement, so use a longer statement to get a better baseline.
+### Check before you hand it over
 
-Try the sample:
+- Numbers read from pictures can be wrong. Those rows are marked **check** in the report.
+  Compare them with the original statement.
+- PDFs don't always say whether money went in or out. The tool works it out from the
+  balance column, then from words like WITHDRAWAL or DEPOSIT. Rows where it had to guess are
+  marked **check**.
+- Bank layouts differ. If a statement reads badly, send a sample with names and account
+  numbers blacked out.
+
+### Try it with fake data
 
 ```
-python3 scan_statement.py sample_scan.csv --own "Jane Smith" --own 87654321 --out-dir private/sample-review
+python3 make_samples.py private/demo
+python3 scan_statement.py private/demo --out-dir private/demo-review
 ```
 
-Tests: `python3 -m unittest test_scan_statement test_statement_transfers`
+### Tests
+
+```
+python3 -m unittest test_statement_transfers test_scan_statement test_extract
+```
+
+PDF and picture tests are skipped automatically if those libraries or Tesseract aren't
+installed.
