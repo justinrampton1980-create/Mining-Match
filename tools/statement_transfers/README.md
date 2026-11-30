@@ -8,12 +8,13 @@ and CSV needs only Python 3.9+ (PDFs and pictures need the packages in `requirem
 
 ## The app (easiest way)
 
+0. Read **START HERE.txt** for the short version.
 1. Install Python from https://www.python.org/downloads/ (on Windows, tick "Add python.exe to PATH").
 2. To read screenshots, photos and scanned PDFs, also install Tesseract:
    Windows https://github.com/UB-Mannheim/tesseract/wiki, Mac `brew install tesseract`,
    Linux `sudo apt install tesseract-ocr`. Normal PDFs and CSV work without it.
 3. Double-click **Start (Windows).bat**, **Start (Mac).command** or run `./start_linux.sh`.
-   The first run installs what it needs. Your browser opens the app. Keep the black window open while you use it.
+   The first run sets up a private Python environment in `private/venv` (needs internet). Your browser opens the app. Keep the black window open while you use it.
 4. Drop in your statements and any receipts, then press **Check my statements**.
 5. On the review page: tick **Not me** on what you didn't do, press **Fix** on anything read
    wrongly, add anything missing, tick the receipts that show where you were, fill in your

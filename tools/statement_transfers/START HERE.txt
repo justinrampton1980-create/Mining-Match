@@ -1,0 +1,43 @@
+STATEMENT CHECKER - START HERE
+==============================
+
+Finds withdrawals and transfers you didn't make in your bank statements, and makes
+a list to give the police or your bank. Everything stays on your computer.
+
+1. INSTALL PYTHON (once)
+   https://www.python.org/downloads/
+   Windows: on the first install screen, tick "Add python.exe to PATH".
+
+2. INSTALL TESSERACT (once, optional)
+   Needed only for screenshots, photos and scanned PDFs. Normal PDFs and CSV work without it.
+   Windows: https://github.com/UB-Mannheim/tesseract/wiki  (use the default install folder)
+   Mac:     install Homebrew from https://brew.sh, then in Terminal: brew install tesseract
+   Linux:   sudo apt install tesseract-ocr
+
+3. START THE APP
+   Windows: double-click  Start (Windows).bat
+   Mac:     right-click   Start (Mac).command  and choose Open (the first time only,
+            because Mac blocks files downloaded from the internet), then Open again.
+   Linux:   ./start_linux.sh
+
+   The first start sets things up, which takes a minute and needs the internet.
+   Your browser then opens the app. Keep the black window open while you use it.
+   If the browser doesn't open, go to http://127.0.0.1:8765
+
+4. USE IT
+   - Drop in your bank statements (PDF, CSV or screenshots) and any receipts.
+   - Press "Check my statements".
+   - Tick "Not me" on what you didn't do. Press "Fix" on anything read wrongly.
+   - Tick receipts that show where you really were. Fill in your details.
+   - Press "Make police list", then "Print or save as PDF".
+
+   Rows marked "check" were read from a picture. Compare them with your real statement.
+
+5. PRIVACY
+   Copies of your files are kept in the "private" folder inside this folder.
+   Press "Delete" next to a scan on the start page to remove it.
+
+Want to try it with fake samples first? After the app has started once, run:
+   Windows:   private\venv\Scripts\python make_samples.py private\demo
+   Mac/Linux: private/venv/bin/python make_samples.py private/demo
+then drop the files from the private/demo folder into the app.

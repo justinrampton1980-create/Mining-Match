@@ -780,6 +780,8 @@ function makePolice(){
     ...evs.map(e => el("div", {class: "ev"}, e.img ? el("img", {src: e.img, alt: e.file}) : null,
       el("div", {}, el("b", {text: e.merchant || e.file}),
         el("div", {text: [fmtDate(e.date), e.time, e.total ? "$" + money(e.total) : ""].filter(Boolean).join("  ·  ")}),
+        ...p.filter(r => e.date && r.date === e.date).map(r => el("div", {text:
+          `Same day as disputed transaction ${p.indexOf(r) + 1}: $${money(r.amount)} ${r.desc}`})),
         el("div", {text: "File: " + e.file})))),
     el("h2", {text: "Declaration"}),
     el("p", {text: "I did not make, authorise or benefit from the transactions listed above. The details in this list are true to the best of my knowledge. Amounts are copied from my bank statements; the original statements are available."}),
