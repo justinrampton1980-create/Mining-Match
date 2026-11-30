@@ -28,3 +28,7 @@ node_modules/
 
 # Personal bank statements (never commit)
 tools/statement_transfers/private/
+
+# Personal research notes and reports (not part of the app)
+research_notes/
+reports/
