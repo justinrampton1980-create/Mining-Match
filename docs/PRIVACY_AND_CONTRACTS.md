@@ -39,7 +39,7 @@ These carry out the business model agreed so far: Mining Match introduces candid
 | Anti-fraud payment details | Bank details come only from server settings. Every invoice says the details never change by email. |
 | Audit trail | Unlocks, fee-terms acceptances, hires and invoice changes are written to the audit log. |
 
-**Still needed:** the placement terms text itself, from your lawyer (the app only stores and enforces whatever version you publish). Ask the lawyer to cover:
+**Still needed:** the placement terms text itself, from your lawyer (the app only stores and enforces whatever version you publish). A draft is in [EMPLOYER_TERMS.md](EMPLOYER_TERMS.md), with suggested Fee Details and notes for your lawyer. Ask the lawyer to cover:
 - what counts as a hire, including contract, casual and labour-hire engagements and hires through a related company;
 - the fee window and what triggers the fee;
 - the guarantee conditions, including that it applies only if the invoice is paid on time;
