@@ -29,7 +29,10 @@ a list to give the police or your bank. Everything stays on your computer.
    - Press "Check my statements".
    - Tick "Not me" on what you didn't do. Press "Fix" on anything read wrongly.
    - Tick receipts that show where you really were. Fill in your details.
-   - Press "Make police list", then "Print or save as PDF".
+   - Press "Make police list", then "Print or save police list".
+   - Read "What probably happened" (a guide to what kind of fraud it looks like).
+   - Press "Make bank letter" and send it to your bank. The bank must answer in
+     writing within 30 days. If it says no: AFCA (free), afca.org.au, 1800 931 678.
 
    Rows marked "check" were read from a picture. Compare them with your real statement.
 

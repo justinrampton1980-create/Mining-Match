@@ -57,6 +57,11 @@ from statement_transfers import (
 
 CASH_PATTERN = re.compile(r"\b(ATM|BRANCH|OVER THE COUNTER|OTC|TELLER|CASH WITHDRAWAL|CASH WDL|CASH OUT|CASH)\b", re.IGNORECASE)
 BRANCH_PATTERN = re.compile(r"\b(BRANCH|OVER THE COUNTER|OTC|TELLER)\b", re.IGNORECASE)
+CARDLESS_PATTERN = re.compile(r"\bCARD\s?LESS\b", re.IGNORECASE)
+WALLET_PATTERN = re.compile(r"\b(APPLE ?PAY|GOOGLE ?PAY|SAMSUNG ?PAY|GARMIN ?PAY|FITBIT ?PAY|DIGITAL WALLET|MOBILE WALLET)\b", re.IGNORECASE)
+OVERSEAS_PATTERN = re.compile(
+    r"\b(INTL|INTERNATIONAL|OVERSEAS|FOREIGN|FRGN|FX FEE|O/S|CURRENCY CONVERSION|INT'?L TXN FEE)\b"
+    r"|\b(USD|EUR|GBP|NZD|SGD|IDR|THB|PHP|JPY|CNY|HKD|MYR|VND|INR|CAD|ZAR|AED|KRW|FJD|PGK)\s?\d", re.IGNORECASE)
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
 DEFAULT_INBOX = Path("private/inbox")
 
@@ -85,6 +90,8 @@ class Row:
     channel: str                           # branch | atm | ""
     source: str = ""                       # file the row came from
     note: str = ""                         # e.g. "read from a picture - check"
+    overseas: bool = False                 # description points to an overseas transaction
+    wallet: bool = False                   # paid with a phone wallet (Apple/Google Pay)
 
     @property
     def outgoing(self) -> bool:
@@ -117,15 +124,27 @@ class Result:
 
 def make_row(when: date, amount: Decimal, description: str, own_items: list[str],
              source: str = "", note: str = "") -> Row:
+    overseas = bool(OVERSEAS_PATTERN.search(description))
+    wallet = bool(WALLET_PATTERN.search(description))
     if CASH_PATTERN.search(description) and not is_transfer(description):
-        channel = "branch" if BRANCH_PATTERN.search(description) else "atm" if re.search(r"\bATM\b", description, re.I) else ""
-        label = {"branch": "Cash withdrawal at branch", "atm": "ATM withdrawal"}.get(channel, "Cash withdrawal")
-        return Row(0, when, amount, description, "cash", f"cash:{channel or 'other'}", label, False, channel, source, note)
+        if CARDLESS_PATTERN.search(description):
+            channel = "cardless"
+        elif BRANCH_PATTERN.search(description):
+            channel = "branch"
+        elif re.search(r"\bATM\b", description, re.I):
+            channel = "atm"
+        else:
+            channel = ""
+        label = {"branch": "Cash withdrawal at branch", "atm": "ATM withdrawal",
+                 "cardless": "Cardless cash withdrawal"}.get(channel, "Cash withdrawal")
+        return Row(0, when, amount, description, "cash", f"cash:{channel or 'other'}", label, False, channel,
+                   source, note, overseas, wallet)
     if is_transfer(description):
         key, label = extract_destination(description)
         return Row(0, when, amount, description, "transfer", key, label,
-                   is_own_account(description, own_items), "", source, note)
-    return Row(0, when, amount, description, "other", "", description[:40], False, "", source, note)
+                   is_own_account(description, own_items), "", source, note, overseas, wallet)
+    return Row(0, when, amount, description, "other", "", description[:40], False, "", source, note,
+               overseas, wallet)
 
 
 def _csv_rows(path: Path, us_dates: bool, debits_positive: bool, own_items: list[str]) -> list[Row]:
@@ -366,11 +385,29 @@ def rule_pass_through(res: Result, cfg: Config) -> None:
                       f"{abs(out.amount):,.2f} went out {gap} day(s) after {cr.amount:,.2f} came in")
 
 
+def rule_takeover_signs(res: Result, cfg: Config) -> None:
+    """Signs the research links to app takeover or a cloned card cashed overseas."""
+    for r in res.rows:
+        if not r.outgoing or r.own:
+            continue
+        if r.channel == "cardless":
+            _flag(res, r, "cardless cash withdrawal", "high",
+                  "cash taken with a cardless code, no card used: a sign someone got into your banking app")
+        if r.overseas and r.kind == "cash":
+            _flag(res, r, "overseas cash withdrawal", "high",
+                  "cash withdrawn overseas: a sign of a copied card")
+        elif r.overseas:
+            _flag(res, r, "overseas transaction", "medium", "overseas transaction")
+        if r.wallet:
+            _flag(res, r, "phone wallet payment", "medium",
+                  "paid with a phone wallet (Apple/Google Pay): check your card wasn't added to someone else's phone")
+
+
 def scan(rows: list[Row], cfg: Optional[Config] = None) -> Result:
     cfg = cfg or Config()
     res = Result(rows=rows)
     for rule in (rule_repeated_small, rule_escalating, rule_new_payee_large, rule_cash,
-                 rule_unusual_amount, rule_new_payee_burst, rule_pass_through):
+                 rule_unusual_amount, rule_new_payee_burst, rule_pass_through, rule_takeover_signs):
         rule(res, cfg)
     return res
 
@@ -470,7 +507,8 @@ def _report_data(res: Result, evidence: list[dict], stats: dict, problems: list[
         rows.append({
             "id": r.idx, "date": r.when.isoformat(), "amount": f"{r.amount:.2f}", "kind": r.kind,
             "channel": r.channel, "payee": r.payee_label, "desc": r.description, "source": r.source,
-            "note": r.note, "own": r.own, "sev": res.top_severity(r.idx) if flags else "",
+            "note": r.note, "own": r.own, "overseas": r.overseas, "wallet": r.wallet,
+            "sev": res.top_severity(r.idx) if flags else "",
             "reasons": [f.reason for f in flags],
         })
     files = [{"name": n, "read": a, "dupes": b} for n, (a, b) in stats.items()]
@@ -532,7 +570,17 @@ button.small{padding:3px 10px;font-size:13px}
 #police td,#police th{border-bottom:1px solid #ccc} #police .ev{display:flex;gap:12px;margin:8px 0;page-break-inside:avoid}
 #police .ev img{width:180px;max-height:240px;object-fit:contain;border:1px solid #ccc}
 .sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;padding-top:4px;font-size:13px}
-@media print{body{padding:0;background:#fff}.no-print{display:none!important}#police{display:block!important;border:0;padding:0}}
+#letter{display:none;background:#fff;color:#000;padding:28px;border:1px solid var(--line);border-radius:8px;margin-top:16px;line-height:1.5}
+#letter table{font-size:13px;margin:8px 0} #letter th{background:#eee;color:#000;position:static}
+#letter td,#letter th{border-bottom:1px solid #ccc} #letter ol{padding-left:22px} #letter p{margin:8px 0}
+#letter .from{text-align:right;font-size:14px} #letter .tip{background:#fff4d6;border:1px solid #e0b84f;border-radius:6px;padding:8px 12px;font-size:14px}
+@media screen and (max-width:700px){#police table,#letter table{display:block;overflow-x:auto;max-width:100%}
+#police,#letter{padding:14px}}
+.today{border:2px solid var(--high);border-radius:10px;padding:10px 14px;margin:14px 0}
+.today ol{margin:6px 0;padding-left:22px}
+#diagnosis .card{margin:10px 0} #diagnosis h3{margin:0 0 4px;font-size:16px} #diagnosis ul{margin:6px 0;padding-left:20px}
+@media print{body{padding:0;background:#fff}.no-print,#letter .tip{display:none!important}#police,#letter{display:none!important}
+body.p-police #police,body.p-letter #letter{display:block!important;border:0;padding:0}}
 </style></head>
 <body><div class="wrap">
 
@@ -542,6 +590,16 @@ button.small{padding:3px 10px;font-size:13px}
 <p class="muted">Flags are prompts to check, not proof. Rows marked <span class="note">check</span> were read from a picture or
 had to be guessed. Compare them with your original statement, and press <b>Fix</b> to correct anything read wrongly.</p>
 <div id="filesPanel"></div>
+<div class="today"><b>Do these today</b>
+<ol>
+  <li>Lock your card in your banking app, then call the fraud line on the back of your card.</li>
+  <li>Tell the bank in writing that you dispute each withdrawal you didn't make. Use <b>Make bank letter</b> at the bottom of this page.</li>
+  <li>Ask the bank to keep the ATM and branch CCTV now. It is only kept for a short time.</li>
+  <li>Change your PIN and your banking and email passwords.</li>
+  <li>Report it to police: cyber.gov.au (ReportCyber), the Police Assistance Line 131 444 in NSW and Victoria, or your local station.</li>
+  <li>If cash was taken over a branch counter, call IDCARE on 1800 595 160 (free).</li>
+</ol>
+<span class="muted">Never give your PIN or a code to anyone who calls you, even if they say they are the bank or police.</span></div>
 
 <h2>1. Tick the transactions you did not make</h2>
 <div class="bar">
@@ -568,6 +626,7 @@ had to be guessed. Compare them with your original statement, and press <b>Fix</
 </div>
 <button id="addBtn">Add it and tick "Not me"</button> <span id="addMsg" class="note"></span>
 </details>
+<div id="diagnosis"></div>
 
 <h2>2. Receipts and screenshots</h2>
 <p class="muted" id="evHelp"></p>
@@ -594,13 +653,17 @@ had to be guessed. Compare them with your original statement, and press <b>Fix</
 
 <div class="bar" style="margin-top:20px">
   <button id="make">Make police list</button>
-  <button id="print" class="secondary" disabled>Print or save as PDF</button>
+  <button id="print" class="secondary" disabled>Print or save police list</button>
+  <button id="makeLetter">Make bank letter</button>
+  <button id="printLetter" class="secondary" disabled>Print or save letter</button>
+  <button id="copyLetter" class="secondary" disabled>Copy letter text</button>
   <button id="csv" class="secondary">Download ticked rows (CSV)</button>
   <button id="clear" class="secondary">Start again</button>
 </div>
 </div>
 
 <section id="police" aria-label="Police list"></section>
+<section id="letter" aria-label="Bank dispute letter"></section>
 </div>
 
 <script>
@@ -639,12 +702,63 @@ function filesPanel(){
     el("ul", {class: "files"}, ...DATA.problems.map(p => el("li", {text: p})))));
 }
 
+function kinds(rows){
+  return {
+    atm: rows.filter(r => r.kind === "cash" && r.channel !== "branch" && r.channel !== "cardless"),
+    branch: rows.filter(r => r.channel === "branch"),
+    takeover: rows.filter(r => r.channel === "cardless" || r.wallet || r.kind === "transfer"),
+    overseas: rows.filter(r => r.overseas),
+  };
+}
+const sumOf = rows => rows.reduce((s, r) => s + Math.abs(Number(r.amount)), 0);
+function isoLocal(d){ return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function addDays(n){ const d = new Date(); d.setDate(d.getDate() + n); return isoLocal(d); }
+
+function renderDiagnosis(){
+  const box = document.getElementById("diagnosis"); box.replaceChildren(el("h2", {text: "What probably happened"}));
+  const p = picked();
+  if (!p.length){ box.append(el("p", {class: "muted", text: "Tick the transactions you didn't make. This will then show the likely cause and what to ask your bank."})); return; }
+  const k = kinds(p), card = state.form.card || "";
+  const items = [];
+  if (k.atm.length){
+    const what = card.startsWith("Yes")
+      ? "Looks like card skimming: your card was probably copied at an ATM or shop and your PIN filmed. A correct PIN does not prove you gave it away."
+      : card.startsWith("No")
+        ? "Your card is missing, so it may have been lost or stolen and used with your PIN. Tell the bank when you last had it."
+        : "If you still have your card, this looks like card skimming (your card was copied). Answer \"Do you still have the card?\" in step 3.";
+    items.push([`ATM withdrawals: ${k.atm.length} ($${money(sumOf(k.atm))})`, what, [
+      "Ask the bank, for each one: the ATM's ID and address, the exact time, whether the card was read by chip or magnetic stripe, and whether the PIN was right.",
+      "Ask whether other customers reported fraud at the same ATMs.",
+      "Think back 1 to 6 weeks before the first one: list every ATM and servo where you used the card."]]);
+  }
+  if (k.overseas.length) items.push([`Overseas transactions: ${k.overseas.length} ($${money(sumOf(k.overseas))})`,
+    "Money taken overseas while you were in Australia points to a copied card.", [
+      "Your roster, site sign-in records or flight bookings prove you were not there.",
+      "Turn off overseas use in your banking app's card settings."]]);
+  if (k.branch.length) items.push([`Branch counter withdrawals: ${k.branch.length} ($${money(sumOf(k.branch))})`,
+    "Looks like someone pretended to be you at a branch, using fake ID with your real details. This is identity theft.", [
+      "Ask the bank for the withdrawal slip, the signature, the teller, and exactly what ID was shown and recorded.",
+      "Call IDCARE on 1800 595 160 (free) and ask Equifax, Experian and illion for a credit ban.",
+      "Branch withdrawals may come under different refund rules. Get free legal advice if the bank says no."]]);
+  if (k.takeover.length) items.push([`Cardless cash, phone wallet or transfers: ${k.takeover.length} ($${money(sumOf(k.takeover))})`,
+    "Looks like someone got into your banking app or phone number, or added your card to their phone.", [
+      "Change your banking and email passwords now and log out other devices.",
+      "Ask the bank for any changes to your phone, email, address, devices, limits or cards in the last 3 months.",
+      "If your phone showed \"No service\" for no reason, call your phone company: it may be a SIM swap."]]);
+  if (k.atm.length && k.branch.length) box.append(el("div", {class: "warn",
+    text: "You have both ATM and branch withdrawals. That can mean two separate frauds, or one group with both your card details and your identity. Check your banking app for changed contact details and new devices."}));
+  for (const [head, what, steps] of items)
+    box.append(el("div", {class: "card"}, el("h3", {text: head}), el("p", {text: what}), el("ul", {}, ...steps.map(t => el("li", {text: t})))));
+  box.append(el("p", {class: "muted", text: "This is a guide from what the statement shows, not proof. The bank can see exactly how each withdrawal was made."}));
+}
+
 function summary(){
   const flagged = DATA.rows.filter(r => r.sev).length;
   document.getElementById("summary").textContent =
     `${DATA.rows.length} transactions read, ${flagged} flagged, ${DATA.receipts.length} receipts or screenshots.`;
   const p = picked(); const total = p.reduce((s,r) => s + Math.abs(Number(r.amount)), 0);
   document.getElementById("pickedInfo").textContent = p.length ? `${p.length} ticked, total ${money(total)}` : "";
+  renderDiagnosis();
 }
 
 function renderRows(){
@@ -715,7 +829,11 @@ function addTransaction(){
   const desc = document.getElementById("addDesc").value.trim(), kind = document.getElementById("addKind").value;
   if (!date || !a || !desc){ msg.textContent = "Enter a date, an amount like 500.00, and a description."; return; }
   const id = "a" + Date.now();
-  state.added.push({id, date, amount: "-" + a, desc, kind, payee: desc.slice(0, 40)});
+  const channel = kind !== "cash" ? "" : /\bCARD\s?LESS\b/i.test(desc) ? "cardless"
+    : /\b(BRANCH|OVER THE COUNTER|OTC|TELLER)\b/i.test(desc) ? "branch" : /\bATM\b/i.test(desc) ? "atm" : "";
+  state.added.push({id, date, amount: "-" + a, desc, kind, channel, payee: desc.slice(0, 40),
+    wallet: /\b(APPLE ?PAY|GOOGLE ?PAY|SAMSUNG ?PAY|DIGITAL WALLET|MOBILE WALLET)\b/i.test(desc),
+    overseas: /\b(INTL|INTERNATIONAL|OVERSEAS|FOREIGN|FX FEE)\b/i.test(desc)});
   state.notMe[id] = true; save();
   for (const k of ["addDate", "addAmount", "addDesc"]) document.getElementById(k).value = "";
   msg.textContent = "Added and ticked.";
@@ -747,7 +865,8 @@ function renderEvidence(){
 function bindForm(){
   for (const input of document.querySelectorAll("#form [data-k]")){
     input.value = state.form[input.dataset.k] || "";
-    input.addEventListener("input", () => { state.form[input.dataset.k] = input.value; save(); });
+    const update = () => { state.form[input.dataset.k] = input.value; save(); renderDiagnosis(); };
+    input.addEventListener("input", update); input.addEventListener("change", update);
   }
 }
 
@@ -788,7 +907,81 @@ function makePolice(){
     el("div", {class: "sig"}, el("div", {text: "Signature"}), el("div", {text: "Date"}))].filter(Boolean));
   police.style.display = "block";
   document.getElementById("print").disabled = false;
+  document.body.className = "p-police";
   police.scrollIntoView({behavior: "smooth"});
+}
+
+let letterText = "";
+function makeLetter(){
+  const p = picked();
+  if (!p.length){ alert("Tick at least one transaction you did not make first."); return; }
+  const F = state.form, k = kinds(p), total = sumOf(p), due = addDays(30), today = isoLocal(new Date());
+  const types = [k.atm.length || k.overseas.length ? "ATM" : "", k.branch.length ? "branch" : "",
+                 k.takeover.length ? "electronic" : ""].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+  const subject = `Formal complaint and dispute: unauthorised ${types} transactions, account ending ${F.last4 || "____"}`;
+  const evs = DATA.receipts.filter(e => state.evidence[e.id]);
+  let intro = "I did not make or authorise the transactions listed below.";
+  if ((F.card || "").startsWith("Yes")) intro += " I still have my card.";
+  if (F.pin === "No") intro += " I have not told anyone my PIN and have not written it down.";
+  if (F.where) intro += " Where I was at the time: " + F.where.trim().replace(/\.?$/, ".");
+  if (evs.length || F.where) intro += " My supporting evidence is attached.";
+  const asks = [`Refund the full amount of $${money(total)}.`,
+    "Preserve all CCTV footage for each of these transactions, and confirm in writing that you have done so."];
+  if (k.atm.length || k.overseas.length) asks.push(
+    "For each ATM withdrawal, give me the terminal ID, its location, the exact time, how the card was read (chip or magnetic stripe) and whether the PIN was correct.",
+    "Tell me whether other fraud has been reported at these ATMs.");
+  if (k.branch.length) asks.push("For each branch withdrawal, give me the withdrawal slip, the signature, the teller ID and the ID documents that were shown and recorded.");
+  asks.push("Tell me about any changes to my contact details, devices, limits or cards in the past three months.",
+    `Give me a written final response within 30 calendar days, that is by ${fmtDate(due)}, as required by ASIC RG 271.`);
+  const pinPara = "If you say I am liable because the correct PIN was used, please tell me which PIN rule you say I broke and what evidence shows that caused the loss. A correct PIN is not conclusive on its own.";
+  const afcaPara = "If I do not receive a fair response within 30 days, I will take this complaint to the Australian Financial Complaints Authority (AFCA).";
+  const refs = [F.policeref ? "Police report number: " + F.policeref : "Police report number: ________",
+                F.bankref ? "Bank case number: " + F.bankref : "Bank case number: ________"];
+  const fromLines = [F.name, F.address, F.contact].filter(Boolean);
+  const typeOf = r => r.channel === "branch" ? "Branch counter" : r.channel === "cardless" ? "Cardless cash" : r.kind === "cash" ? "ATM" : r.wallet ? "Phone wallet" : KIND_LABEL[r.kind] || "Other";
+
+  const letter = document.getElementById("letter");
+  letter.replaceChildren(...[
+    el("div", {class: "tip"}, `The bank must answer in writing by ${fmtDate(due)}. If it says no or doesn't answer, complain to AFCA (free): afca.org.au or 1800 931 678. Keep a copy of this letter.`),
+    el("div", {class: "from"}, ...fromLines.map(l => el("div", {text: l})), el("div", {text: fmtDate(today)})),
+    el("p", {text: `To: ${F.bank || "[your bank]"}, Complaints and Fraud team`}),
+    el("p", {}, el("b", {text: "Subject: " + subject})),
+    el("p", {text: intro}),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ...["#", "Date", "Amount", "Type", "Description (as on statement)"].map(h => el("th", {text: h})))),
+      el("tbody", {}, ...p.map((r, i) => el("tr", {}, el("td", {text: i + 1}), el("td", {text: fmtDate(r.date)}),
+        el("td", {class: "num", text: "$" + money(r.amount)}), el("td", {text: typeOf(r)}), el("td", {text: r.desc})))),
+      el("tfoot", {}, el("tr", {}, el("td", {}), el("td", {}, el("b", {text: "Total"})), el("td", {class: "num"}, el("b", {text: "$" + money(total)})), el("td", {colspan: 2})))),
+    el("p", {text: "I dispute these as unauthorised transactions under the ePayments Code and the Banking Code of Practice. Please:"}),
+    el("ol", {}, ...asks.map(a => el("li", {text: a}))),
+    el("p", {text: pinPara}), el("p", {text: afcaPara}),
+    ...refs.map(r => el("p", {text: r})),
+    evs.length ? el("p", {text: "Attached: " + evs.map(e => e.merchant || e.file).join("; ") + "."}) : null,
+    el("p", {text: "Yours sincerely,"}), el("p", {text: F.name || "________________"})].filter(Boolean));
+
+  letterText = [...fromLines, fmtDate(today), "", `To: ${F.bank || "[your bank]"}, Complaints and Fraud team`, "",
+    "Subject: " + subject, "", intro, "",
+    ...p.map((r, i) => `${i + 1}. ${fmtDate(r.date)}  $${money(r.amount)}  ${typeOf(r)}  ${r.desc}`),
+    `Total: $${money(total)}`, "",
+    "I dispute these as unauthorised transactions under the ePayments Code and the Banking Code of Practice. Please:",
+    ...asks.map((a, i) => `${i + 1}. ${a}`), "", pinPara, "", afcaPara, "", ...refs,
+    ...(evs.length ? ["", "Attached: " + evs.map(e => e.merchant || e.file).join("; ") + "."] : []),
+    "", "Yours sincerely,", F.name || ""].join("\n");
+
+  letter.style.display = "block";
+  document.body.className = "p-letter";
+  document.getElementById("printLetter").disabled = false;
+  document.getElementById("copyLetter").disabled = false;
+  letter.scrollIntoView({behavior: "smooth"});
+}
+
+function copyLetter(){
+  const btn = document.getElementById("copyLetter");
+  const done = () => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy letter text"; }, 2000); };
+  const fallback = () => { const t = el("textarea", {}); t.value = letterText; document.body.append(t); t.select();
+    try { document.execCommand("copy"); done(); } catch (e) { alert("Could not copy. Select the letter and copy it by hand."); } t.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(letterText).then(done, fallback);
+  else fallback();
 }
 
 function downloadCsv(){
@@ -802,12 +995,16 @@ function downloadCsv(){
 document.getElementById("filter").addEventListener("change", renderRows);
 document.getElementById("search").addEventListener("input", renderRows);
 document.getElementById("make").addEventListener("click", makePolice);
-document.getElementById("print").addEventListener("click", () => window.print());
+document.getElementById("print").addEventListener("click", () => { document.body.className = "p-police"; window.print(); });
+document.getElementById("makeLetter").addEventListener("click", makeLetter);
+document.getElementById("printLetter").addEventListener("click", () => { document.body.className = "p-letter"; window.print(); });
+document.getElementById("copyLetter").addEventListener("click", copyLetter);
 document.getElementById("csv").addEventListener("click", downloadCsv);
 document.getElementById("clear").addEventListener("click", () => {
   if (!confirm("Clear all ticks, fixes, added rows and the details you typed?")) return;
   state = {notMe: {}, evidence: {}, form: {}, edits: {}, added: []}; editing = null; save(); bindForm(); renderRows(); renderEvidence(); summary();
   document.getElementById("police").style.display = "none";
+  document.getElementById("letter").style.display = "none";
 });
 if (!DATA.rows.some(r => r.kind === "cash" && Number(r.amount) < 0)) document.getElementById("filter").value = "flagged";
 document.getElementById("addBtn").addEventListener("click", addTransaction);

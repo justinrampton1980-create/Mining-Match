@@ -18,7 +18,19 @@ and CSV needs only Python 3.9+ (PDFs and pictures need the packages in `requirem
 4. Drop in your statements and any receipts, then press **Check my statements**.
 5. On the review page: tick **Not me** on what you didn't do, press **Fix** on anything read
    wrongly, add anything missing, tick the receipts that show where you were, fill in your
-   details, then **Make police list** and **Print or save as PDF**.
+   details, then **Make police list** and **Print or save police list**.
+6. Read **What probably happened**. Based on what you ticked, it says whether this looks like card
+   skimming (ATM withdrawals while you still had the card), someone using fake ID at a branch, or a
+   banking app or phone takeover (cardless cash, Apple/Google Pay, transfers), and what to ask the bank.
+   It's a guide, not proof.
+7. Press **Make bank letter**. It's a formal dispute letter, filled in with your ticked transactions and
+   details, that asks the bank to refund you, keep the CCTV and hand over the records that matter for
+   each type of withdrawal. It also shows the 30-day date the bank must answer by. Print it, save it
+   as PDF, or **Copy letter text** into an email. If the bank says no, complain to AFCA (free):
+   afca.org.au, 1800 931 678.
+
+The page also flags **cardless cash** and **overseas** withdrawals (high) and **phone wallet** payments
+(medium).
 
 The app only runs on your computer (http://127.0.0.1:8765) and can't be reached from other
 devices. Each scan keeps copies of your files in `private/app/` until you press **Delete**

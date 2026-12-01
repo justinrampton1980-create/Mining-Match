@@ -179,3 +179,26 @@ class FullInboxTests(unittest.TestCase):
             self.assertEqual({r.source for r in rows}, {"november_statement.pdf", "app_screenshot.png"})
             self.assertTrue((Path(d) / "out" / "evidence" / "receipt-01.jpg").exists())
             self.assertIn("GOLDFIELDS SERVO", files["report"].read_text(encoding="utf-8"))
+
+
+class TakeoverSignTests(unittest.TestCase):
+    def test_cardless_overseas_and_wallet(self):
+        res = run(
+            "2026-01-01,CARDLESS CASH WITHDRAWAL 7-ELEVEN,200.00,\n"
+            "2026-01-02,ATM WITHDRAWAL BANGKOK THB 5000.00 INTL,250.00,\n"
+            "2026-01-03,APPLE PAY JB HI FI PERTH,1299.00,\n"
+            "2026-01-04,ATM WITHDRAWAL 0231 CENTRAL ST,100.00,\n"
+        )
+        rows = {r.description: r for r in res.rows}
+        self.assertEqual(rows["CARDLESS CASH WITHDRAWAL 7-ELEVEN"].channel, "cardless")
+        self.assertIn("cardless cash withdrawal", reasons_for(res, "CARDLESS CASH WITHDRAWAL 7-ELEVEN"))
+        self.assertTrue(rows["ATM WITHDRAWAL BANGKOK THB 5000.00 INTL"].overseas)
+        self.assertIn("overseas cash withdrawal", reasons_for(res, "ATM WITHDRAWAL BANGKOK THB 5000.00 INTL"))
+        self.assertTrue(rows["APPLE PAY JB HI FI PERTH"].wallet)
+        self.assertIn("phone wallet payment", reasons_for(res, "APPLE PAY JB HI FI PERTH"))
+        self.assertEqual(reasons_for(res, "ATM WITHDRAWAL 0231 CENTRAL ST"), [])
+        self.assertFalse(rows["ATM WITHDRAWAL 0231 CENTRAL ST"].overseas)
+
+    def test_money_in_is_not_flagged(self):
+        res = run("2026-01-01,REFUND APPLE PAY KMART,,20.00\n")
+        self.assertEqual(reasons_for(res, "REFUND APPLE PAY KMART"), [])
