@@ -59,7 +59,7 @@ Test results at this commit: **283 Python tests** (including 2 full browser test
 | Uploads in cloud storage | Files are saved on the server's disk (`MM_FILES`). |
 | Live deployment | The deployment files in `deploy/` have **not been run on a real server**. |
 | Independent security test | Not done. Needed before real candidate data. |
-| Legal documents | A draft privacy policy is written (`docs/PRIVACY_POLICY.md`, shown at `/privacy`, marked as a draft until its placeholders are filled in); a lawyer must review it. Candidate terms and employer terms aren't written. The fee-terms text in the app is a placeholder; a lawyer must write it. |
+| Legal documents | A draft privacy policy is written (`docs/PRIVACY_POLICY.md`, shown at `/privacy`, marked as a draft until its placeholders are filled in); a lawyer must review it. Draft candidate terms are written (`docs/CANDIDATE_TERMS.md`); a lawyer must review them, and sign-up doesn't yet ask candidates to accept them. Employer terms aren't written. The fee-terms text in the app is a placeholder; a lawyer must write it. |
 | Admin account deletion | Admins can be suspended but not deleted. |
 | Partial payments, adjustment notes, recurring subscriptions | Not built; see the README's invoicing section. |
 | Native phone apps | It's a phone-friendly website, not an App Store or Google Play app. |

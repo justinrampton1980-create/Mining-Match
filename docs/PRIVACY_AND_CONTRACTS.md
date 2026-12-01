@@ -47,4 +47,4 @@ These carry out the business model agreed so far: Mining Match introduces candid
 - confidentiality of candidate details;
 - limitation of liability.
 
-Candidate terms should say the service is free, how matching works, and how their details are shared.
+Candidate terms should say the service is free, how matching works, and how their details are shared. A draft is in [CANDIDATE_TERMS.md](CANDIDATE_TERMS.md), with notes for your lawyer.
