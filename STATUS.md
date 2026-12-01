@@ -48,6 +48,10 @@ Test results at this commit: **283 Python tests** (including 2 full browser test
 
 **Unused accounts removed.** After 2 years without a login the person is emailed; if they still haven't logged in 30 days later, a candidate account is deleted (with its files) and an employer account closed, the same way as doing it themselves. Employers owing an invoice are held and listed; admins are never removed automatically. Logging in cancels it. Both periods are settings.
 
+**Admin overview and admin removal.** Admin > Overview shows candidates, employers, open jobs, contact requests, introductions, hires and money invoiced, paid, owed and overdue. An admin can remove another admin's account when they leave (not their own).
+
+**Overdue invoices stop new unlocks.** An employer with an invoice more than 7 days overdue can't unlock new candidates until it's paid; candidates already unlocked stay available.
+
 **Daily job.** `python -m daily` sends reminders, issues invoices that are due, then warns or removes unused accounts.
 
 ## Not built yet
@@ -60,10 +64,9 @@ Test results at this commit: **283 Python tests** (including 2 full browser test
 | Live deployment | The deployment files in `deploy/` have **not been run on a real server**. |
 | Independent security test | Not done. Needed before real candidate data. |
 | Legal documents | A draft privacy policy is written (`docs/PRIVACY_POLICY.md`, shown at `/privacy`, marked as a draft until its placeholders are filled in); a lawyer must review it. Draft candidate terms are written (`docs/CANDIDATE_TERMS.md`, shown at `/terms`); a lawyer must review them. Candidates tick to agree at sign-up, and existing candidates agree at their next login; the version and time are recorded. Draft employer placement terms are written (`docs/EMPLOYER_TERMS.md`), to be published as a fee-terms version once a lawyer has reviewed them. The fee-terms text in the app is a placeholder; a lawyer must write it. |
-| Admin account deletion | Admins can be suspended but not deleted. |
 | Partial payments, adjustment notes, recurring subscriptions | Not built; see the README's invoicing section. |
 | Native phone apps | It's a phone-friendly website, not an App Store or Google Play app. |
-| Charts or analytics on dashboards | Not built. |
+| Charts on dashboards | Admin > Overview shows the pilot's numbers as figures; there are no charts or trends over time. |
 
 ## Known limitations to fix before going live
 

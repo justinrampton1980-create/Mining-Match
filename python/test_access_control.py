@@ -134,6 +134,9 @@ GRID = [
     ("list_documents_to_verify", lambda w, p: ac.list_documents_to_verify(w.conn, p), {"admin"}),
     ("list_catalog", lambda w, p: ac.list_catalog(w.conn, p, "licence"), {"c1", "c2", "e1", "e2", "admin"}),
     ("create_admin", lambda w, p: ac.create_admin(w.conn, "second-admin@example.com", by=p), {"admin"}),
+    ("pilot_overview", lambda w, p: ac.pilot_overview(w.conn, p), {"admin"}),
+    ("remove_admin", lambda w, p: ac.remove_admin(
+        w.conn, p, ac.create_admin(w.conn, "leaving-admin@example.com", by=w.p["admin"])), {"admin"}),
 ]
 CALLERS = ("c1", "c2", "e1", "e2", "admin")
 
@@ -571,3 +574,36 @@ class AdminAndAudit(WorldTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RemovingAdmins(WorldTest):
+    def second_admin(self, email="second@example.com"):
+        uid = ac.create_admin(self.conn, email, by=self.p["admin"])
+        return uid, ac.principal_for_user(self.conn, uid)
+
+    def test_an_admin_removes_another(self):
+        uid, _ = self.second_admin()
+        ac.remove_admin(self.conn, self.p["admin"], uid, reason="left the business")
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM users WHERE id = ?", (uid,)).fetchone())
+        self.assertEqual(self.w.audit(action="admin.remove")[-1]["detail"], "admin removed: left the business")
+
+    def test_not_yourself_but_a_suspended_admin_can_go(self):
+        with self.assertRaises(ac.AccessDenied):
+            ac.remove_admin(self.conn, self.p["admin"], self.w.users["admin"])
+        uid, _ = self.second_admin()
+        ac.set_user_active(self.conn, self.p["admin"], uid, False)
+        ac.remove_admin(self.conn, self.p["admin"], uid)
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM users WHERE id = ?", (uid,)).fetchone())
+
+    def test_the_last_active_admin_stays(self):
+        uid, second = self.second_admin()
+        ac.remove_admin(self.conn, second, self.w.users["admin"])     # two admins: fine
+        with self.assertRaises(ac.AccessDenied):
+            ac.remove_admin(self.conn, second, uid)                     # yourself: never
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0], 1)
+
+    def test_only_admin_accounts(self):
+        with self.assertRaises(dl.DataError):
+            ac.remove_admin(self.conn, self.p["admin"], self.w.users["c1"])
+        with self.assertRaises(dl.NotFoundError):
+            ac.remove_admin(self.conn, self.p["admin"], "no-such-user")

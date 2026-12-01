@@ -313,3 +313,9 @@ main.policy { max-width: 760px; padding-bottom: 48px; }
 .policy .scroll-x { margin: 0 0 1em; }
 .placeholder { background: var(--warn-bg); color: var(--warn); border-radius: 3px; padding: 0 2px; }
 .narrow { max-width: 640px; }
+
+/* Admin overview: numbers in tiles */
+.stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.stat { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: #f6f8f9; }
+.stat-value { font-family: var(--condensed); font-weight: 700; font-size: 1.9rem; line-height: 1.1; }
+.stat-label { font-weight: 600; }

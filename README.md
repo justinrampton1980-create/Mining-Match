@@ -168,6 +168,7 @@ ranked = ac.rank_candidates_for_job(conn, me, job_id, eligible_only=True)
 
   The first unlock is recorded as an **introduction** (candidate, employer, job, terms version, who, when): the event that starts the fee window. `list_introductions` shows them for fee tracking. Each employer sees a `contact_status` per candidate: `none`, `requested`, `declined`, `approved` or `unlocked`. A candidate can withdraw approval at any time, which hides their details again (the introduction record stays). Once refused, repeat requests change nothing.
 - **Fee terms.** An admin publishes versions with `publish_fee_terms` (fee %, minimum fee, what salary it applies to, window in months, guarantee days, full wording). Published versions can't be edited or deleted; the database refuses. When a new version is published, employers must accept it before unlocking anyone else, and earlier introductions keep the terms they were made under. The wording itself should come from a lawyer.
+- **Overdue invoices stop new unlocks.** An employer with an invoice more than 7 days past its due date (`MM_UNLOCK_OVERDUE_DAYS`) can't unlock new candidates until it's paid, as the employer terms say. Candidates they've already unlocked stay available. The refusal is logged and names the invoice.
 - **No name leaks through ordering.** For employers, tied scores are ordered by random id, never by name. Ordering by name would let an employer copy a candidate's visible profile into test accounts with chosen names and work out the hidden name from the order.
 - **Accounts are re-checked on every call.** A suspended account (`set_user_active`) loses access immediately, and its profile and jobs disappear from searches. A `Principal` that doesn't match the database (wrong role or profile) is refused.
 - **Uploads.** `add_document` generates the storage key itself and returns it for the upload code to use, so a client can never point at another file. Filenames are cleaned, and only PDF, Word, JPEG and PNG up to 10 MB are accepted. The declared type is not proof, so also check the file content when saving it.
@@ -218,7 +219,7 @@ Without `MM_SMTP_HOST`, emails are printed in the console instead of being sent.
 | Fees | `GET /fee-terms/current`, `/fee-terms/{version}`; `POST /fee-terms`, `/fee-terms/{version}/accept`; `GET /introductions` |
 | Jobs and search | `POST/GET /jobs`; `GET /jobs/open`; `GET/PUT /jobs/{id}`; `PUT /jobs/{id}/status`; `GET /jobs/{id}/ranked-candidates`; `POST /search/candidates` |
 | Shortlists | `POST/GET /shortlists`; `GET /shortlists/{id}`; `POST /shortlists/{id}/entries`; `PUT /shortlists/{id}/entries/{candidate_id}/status`; `DELETE /shortlists/{id}/entries/{candidate_id}` |
-| Admin | `PUT /admin/users/{id}/active`; `POST /admin/admins`; `GET /admin/audit-log` |
+| Admin | `GET /admin/overview`; `PUT /admin/users/{id}/active`; `POST /admin/admins`; `DELETE /admin/admins/{id}`; `GET /admin/audit-log` |
 
 Clients send `Authorization: Bearer <token>` from `/auth/login`. Errors: 400 bad input, 401 not logged in, 403 not allowed, 404 not found, 409 conflict (e.g. fee terms changed), 413 file too large, 422 malformed request, 429 too many attempts (with `Retry-After`).
 
@@ -256,7 +257,7 @@ Clients send `Authorization: Bearer <token>` from `/auth/login`. Errors: 400 bad
 | Everyone | Log in, sign up (looking for work or hiring), confirm email, forgot and reset password, account (change password, log out), **Privacy policy** at `/privacy` and **candidate terms** at `/terms` (linked in the footer of every screen and on the sign-up form) |
 | Candidates | **Profile**: licences shown as tickets with expiry status, qualifications, skills, work history, documents, details and visibility. **Jobs**: open jobs ranked for them, with what's missing. **Requests**: approve, decline or withdraw employers. Delete account |
 | Employers | **Jobs**: post and edit jobs, set status, ranked candidates, one-tap shortlist. **Candidate profile**: anonymised until unlocked, with the contact request, fee terms and unlock flow. **Search** without a job. **Shortlists** with status and notes. **Fees**: current terms and everyone unlocked |
-| Admins | Publish placement terms, find and suspend or reactivate accounts, check uploaded documents, activity log, invite admins |
+| Admins | **Overview**: the pilot's numbers (candidates, employers, open jobs, contact requests, introductions, hires, money invoiced, paid, owed and overdue, with the overdue invoices listed). Publish placement terms, find and suspend or reactivate accounts, check uploaded documents, activity log, invite admins and **remove admins who leave** (never yourself) |
 
 **Privacy policy and candidate terms.** `web/privacy.html` (at `/privacy`) and `web/terms.html` (at `/terms`) are built from the published parts of `docs/PRIVACY_POLICY.md` and `docs/CANDIDATE_TERMS.md` (not the notes for your lawyer). After editing either, run `python -m legal_pages` in `python/`; a test fails if a page and its document don't match. While a document still has `[placeholders]`, its page says it's a draft and highlights them.
 
@@ -319,6 +320,7 @@ It also covers a wrong password and a full password reset, and fails on any scri
 | `MM_PAYMENT_TERMS_DAYS` | Days to pay (default 14) |
 | `MM_INVOICE_PREFIX` | Invoice number prefix (default `MM`) |
 | `MM_TIMEZONE` | For invoice dates and reminder days (default `Australia/Brisbane`) |
+| `MM_UNLOCK_OVERDUE_DAYS` | Days past an invoice's due date before the employer can't unlock new candidates (default 7) |
 | `MM_INACTIVE_DAYS`, `MM_INACTIVE_WARNING_DAYS` | Unused accounts: days without a login before the warning email (default 730), and days from the warning to removal (default 30). See "Unused accounts" |
 
 **Daily job.** Scheduled invoices are issued by the daily job, `python -m daily` (see "Daily job" below). Admins can also issue them from Admin > Invoices.

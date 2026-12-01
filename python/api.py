@@ -924,6 +924,15 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
         auth.send_admin_invite(conn, mailer, base_url, user_id)
         return {"user_id": user_id}
 
+    @app.get("/admin/overview", tags=["admin"])
+    def overview(me: Me, conn: Conn):
+        return ac.pilot_overview(conn, me)
+
+    @app.delete("/admin/admins/{user_id}", status_code=204, tags=["admin"])
+    def remove_admin(user_id: Id, me: Me, conn: Conn):
+        ac.remove_admin(conn, me, user_id)
+        return Response(status_code=204)
+
     @app.get("/admin/users", tags=["admin"])
     def users(me: Me, conn: Conn, search: Annotated[Optional[str], Query(max_length=120)] = None,
               role: Optional[str] = None, limit: Annotated[int, Query(ge=1, le=500)] = 100):

@@ -1,15 +1,15 @@
 // Admin: placement terms, accounts, documents to check, activity log, inviting admins.
 import { h, field, input, select, errorArea, onSubmit, actionButton, confirmButton, toast } from '../dom.js';
-import { get, post, put, download, query } from '../api.js';
+import { get, post, put, del, download, query } from '../api.js';
 import { fmtDate, money, isoDate, today } from '../format.js';
 import { statusBadge } from './invoice.js';
 
-const TABS = [['', 'Placement terms'], ['invoices', 'Invoices'], ['users', 'Accounts'], ['documents', 'Documents'],
+const TABS = [['', 'Placement terms'], ['overview', 'Overview'], ['invoices', 'Invoices'], ['users', 'Accounts'], ['documents', 'Documents'],
   ['reminders', 'Reminders'], ['activity', 'Activity'], ['admins', 'Admins']];
 
 export async function admin(ctx) {
   const tab = ctx.params.tab || '';
-  const view = { '': termsTab, invoices: invoicesTab, users: usersTab, documents: documentsTab, reminders: remindersTab, activity: activityTab, admins: adminsTab }[tab];
+  const view = { '': termsTab, overview: overviewTab, invoices: invoicesTab, users: usersTab, documents: documentsTab, reminders: remindersTab, activity: activityTab, admins: adminsTab }[tab];
   if (!view) { ctx.go('/admin'); return h('div'); }
   return h('div', {},
     h('h1', {}, 'Admin'),
@@ -169,7 +169,8 @@ async function usersTab(ctx) {
             await post(`/admin/users/${u.user_id}/reset-two-factor`);
             toast('Two-factor login reset. They’ve been logged out.');
             await ctx.reload('h1');  // waits for the fresh list: until it replaces this button, which is still armed, it stays disabled
-          }, { class: 'btn small' })) : null,
+          }, { class: 'btn small' }),
+          removeAdminButton(ctx, u)) : null,
         u.closed ? null : u.user_id === ctx.me.user_id ? h('p', { class: 'small muted' }, 'This is you.') : u.is_active
           ? h('div', { class: 'actions' }, h('div', { class: 'grow' }, reason),
             confirmButton('Suspend', 'Tap again to suspend', async () => {
@@ -250,16 +251,74 @@ async function activityTab(ctx) {
         h('td', {}, r.detail || '')))))));
 }
 
+/** The pilot at a glance: counts and money, no personal details. */
+async function overviewTab() {
+  const o = await get('/admin/overview');
+  const stat = (label, value, note) => h('div', { class: 'stat' },
+    h('span', { class: 'stat-value' }, String(value)), h('span', { class: 'stat-label' }, label),
+    note ? h('span', { class: 'small muted' }, note) : null);
+  const group = (title, ...stats) => h('section', { class: 'panel stack' }, h('h2', {}, title), h('div', { class: 'stats' }, ...stats));
+  const m = o.money_cents;
+  return h('div', { class: 'stack' },
+    h('p', { class: 'small muted' }, `As at ${fmtDate(o.as_of)}. “Last 30 days” counts from then.`),
+    group('Candidates',
+      stat('Signed up', o.candidates.total, `${o.candidates.new_30_days} in the last 30 days`),
+      stat('Employers can see', o.candidates.visible, 'Email confirmed and profile shown'),
+      stat('With licences entered', o.candidates.with_licences)),
+    group('Employers',
+      stat('Accounts', o.employers.total, `${o.employers.new_30_days} in the last 30 days`),
+      stat('Accepted current terms', o.employers.accepted_current_terms),
+      stat('Open jobs', o.jobs_open)),
+    group('Introductions and hires',
+      stat('Contact requests waiting', o.contact_requests.requested),
+      stat('Candidates said yes', o.contact_requests.granted, `${o.contact_requests.declined} said no`),
+      stat('Introductions', o.introductions.total, `${o.introductions.last_30_days} in the last 30 days`),
+      stat('Hires', o.hires.total, `${o.hires.last_30_days} in the last 30 days`)),
+    group('Money (including GST)',
+      stat('Invoiced', money(m.invoiced)),
+      stat('Paid', money(m.paid)),
+      stat('Owed', money(m.owed), m.scheduled ? `${money(m.scheduled)} more to be invoiced on start dates` : null),
+      stat('Overdue', money(m.overdue))),
+    o.overdue_invoices.length ? h('section', { class: 'panel stack' }, h('h2', {}, 'Overdue invoices'),
+      h('p', { class: 'small muted' }, 'Employers with an invoice more than 7 days overdue can’t unlock new candidates until it’s paid.'),
+      h('ul', { class: 'rows' }, o.overdue_invoices.map((i) => h('li', { class: 'row' },
+        h('div', { class: 'row-main' }, h('h3', {}, i.company_name), h('span', { class: 'badge bad' }, money(i.total_cents))),
+        h('p', { class: 'meta' }, h('span', {}, i.number), h('span', {}, `Due ${fmtDate(i.due_date)}`)))))) : null,
+    o.removal_warnings_pending ? h('p', { class: 'small muted' },
+      `${o.removal_warnings_pending} unused account(s) have been warned they’ll be removed.`) : null);
+}
+
+/** Delete another admin's account (someone who has left). Records they made stay, without their name. */
+function removeAdminButton(ctx, u) {
+  return confirmButton('Remove admin', 'Tap again: their account is deleted', async () => {
+    await del(`/admin/admins/${u.user_id}`);
+    toast('Admin account removed.');
+    await ctx.reload('h1');
+  }, { class: 'btn small danger', 'aria-label': `Remove admin ${u.email}` });
+}
+
 async function adminsTab(ctx) {
+  const admins = await get('/admin/users?role=admin');
   const email = input({ type: 'email', required: true, autocomplete: 'off' });
   const error = errorArea();
-  return onSubmit(h('form', { class: 'panel stack' },
+  const invite = onSubmit(h('form', { class: 'panel stack' },
     h('h2', {}, 'Invite an admin'),
     h('p', {}, 'They’ll get an email with a link to set their password. Admins can see every account and document.'),
     field('Email', email), error.el,
     h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, 'Send invitation'))), error, async () => {
     await post('/admin/admins', { email: email.value });
     toast(`Invitation sent to ${email.value}.`);
-    email.value = '';
+    await ctx.reload('h1');
   });
+  return h('div', { class: 'stack' },
+    h('section', { class: 'panel stack' }, h('h2', {}, 'Admins'),
+      h('p', { class: 'small muted' }, 'When someone leaves, remove their admin account. You can’t remove your own: ask another admin.'),
+      h('ul', { class: 'rows' }, admins.map((a) => h('li', { class: 'row' },
+        h('div', { class: 'row-main' }, h('h3', {}, a.email),
+          h('span', { class: 'actions' },
+            a.is_active ? null : h('span', { class: 'badge bad' }, 'Suspended'),
+            a.email_verified ? null : h('span', { class: 'badge warn' }, 'Invitation not accepted'))),
+        a.user_id === ctx.me.user_id ? h('p', { class: 'small muted' }, 'This is you.')
+          : h('div', { class: 'actions' }, removeAdminButton(ctx, a)))))),
+    invite);
 }

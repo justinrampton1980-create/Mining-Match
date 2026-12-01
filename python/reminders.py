@@ -31,15 +31,7 @@ EXPIRED_GRACE_DAYS = 14     # don't announce expiries older than this
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def local_today(tz_name: Optional[str] = None) -> date:
-    """Today's date where the business is (MM_TIMEZONE, default Australia/Brisbane)."""
-    name = tz_name or os.environ.get("MM_TIMEZONE", "Australia/Brisbane")
-    try:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo(name)
-    except Exception:
-        tz = dt_timezone(timedelta(hours=10))  # Queensland: UTC+10 all year
-    return datetime.now(tz).date()
+local_today = dl.local_today  # kept here for callers that import it from reminders
 
 
 def stage_for(days_left: int) -> Optional[int]:

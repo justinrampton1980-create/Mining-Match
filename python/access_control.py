@@ -41,6 +41,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, NoReturn, Optional
 
 import data_layer as dl
@@ -52,7 +53,7 @@ __all__ = [
     "view_candidate", "update_candidate",
     "set_candidate_licence", "set_candidate_qualification", "set_candidate_skill",
     "remove_candidate_licence", "remove_candidate_qualification", "remove_candidate_skill",
-    "add_experience", "remove_experience", "delete_candidate",
+    "add_experience", "remove_experience", "delete_candidate", "remove_admin", "pilot_overview",
     "add_document", "list_documents", "get_document_file", "verify_document", "remove_document",
     "request_contact", "set_contact_release", "list_contact_requests",
     "publish_fee_terms", "get_fee_terms", "accept_fee_terms", "unlock_candidate", "list_introductions",
@@ -65,6 +66,9 @@ __all__ = [
 ]
 
 EMPLOYER_MAX_RESULTS = 100  # most candidates an employer gets back from one search or ranking
+# An employer with an invoice overdue by more than this many days can't unlock new candidates until
+# it's paid (employer terms, section 7). Already-unlocked candidates stay available. MM_UNLOCK_OVERDUE_DAYS.
+UNLOCK_OVERDUE_DAYS = 7
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 ALLOWED_MIME_TYPES = frozenset({
     "application/pdf",
@@ -695,8 +699,20 @@ def accept_fee_terms(conn, principal, version: int) -> None:
     _ok(conn, p, action, "fee_terms", str(version))
 
 
+def overdue_invoices(conn, employer_id: str, today: Optional[date] = None) -> list:
+    """Issued invoices more than UNLOCK_OVERDUE_DAYS past their due date: [{number, due_date, total_cents}]."""
+    try:
+        grace = int(os.environ.get("MM_UNLOCK_OVERDUE_DAYS", UNLOCK_OVERDUE_DAYS))
+    except ValueError:
+        grace = UNLOCK_OVERDUE_DAYS
+    cutoff = ((today or dl.local_today()) - timedelta(days=max(grace, 0))).isoformat()
+    return [dict(r) for r in conn.execute(
+        "SELECT number, due_date, total_cents FROM invoices WHERE employer_id = ? AND status = 'issued' "
+        "AND due_date < ? ORDER BY due_date", (employer_id, cutoff))]
+
+
 def unlock_candidate(conn, principal, candidate_id: str, terms_version: int,
-                     job_id: Optional[str] = None) -> dict:
+                     job_id: Optional[str] = None, *, today: Optional[date] = None) -> dict:
     """Employer unlocks a candidate's details: the second key.
 
     Needs the candidate's approval and the employer's acceptance of the current fee terms.
@@ -724,6 +740,14 @@ def unlock_candidate(conn, principal, candidate_id: str, terms_version: int,
         _deny(conn, p, action, "candidate", candidate_id, "current fee terms not accepted")
     if _release_status(conn, candidate_id, p.employer_id) != "granted":
         _deny(conn, p, action, "candidate", candidate_id, "candidate has not approved this employer")
+    already = conn.execute("SELECT 1 FROM introductions WHERE candidate_id = ? AND employer_id = ?",
+                           (candidate_id, p.employer_id)).fetchone()
+    overdue = [] if already else overdue_invoices(conn, p.employer_id, today)
+    if overdue:
+        numbers = ", ".join(inv["number"] for inv in overdue)
+        _audit(conn, p, action, "denied", "candidate", candidate_id, f"invoice overdue: {numbers}")
+        raise dl.DataError(f"invoice {numbers} is overdue. Pay it before unlocking more candidates "
+                           "(candidates you've already unlocked are still available)")
     with conn:
         cur = conn.execute(
             "INSERT INTO introductions (candidate_id, employer_id, job_id, terms_version, unlocked_by) "
@@ -1020,6 +1044,85 @@ def create_admin(conn, email: str, password_hash: Optional[str] = None, *, by: O
     user_id = dl.register_admin(conn, email, password_hash=password_hash, email_verified=by is None)
     _ok(conn, actor, action, "user", user_id)
     return user_id
+
+
+def pilot_overview(conn, principal, *, today: Optional[date] = None) -> dict:
+    """Admin: the numbers that show how the pilot is going. Counts and money only; no personal details."""
+    p = _authorize(conn, principal, "admin.overview", "admin")
+    today = today or dl.local_today()
+    month_ago = (today - timedelta(days=30)).isoformat()
+    one = lambda sql, *args: conn.execute(sql, args).fetchone()[0] or 0  # noqa: E731
+    closed = f"%@{CLOSED_EMAIL_DOMAIN}"
+    current = _current_terms(conn)
+    overdue = conn.execute(
+        "SELECT i.number, i.due_date, i.total_cents, e.company_name FROM invoices i JOIN employers e ON e.id = i.employer_id "
+        "WHERE i.status = 'issued' AND i.due_date < ? ORDER BY i.due_date", (today.isoformat(),)).fetchall()
+    return {
+        "as_of": today.isoformat(),
+        "candidates": {
+            "total": one("SELECT COUNT(*) FROM candidates"),
+            "visible": one("SELECT COUNT(*) FROM candidates c JOIN users u ON u.id = c.user_id "
+                           "WHERE c.is_active = 1 AND u.is_active = 1 AND u.email_verified_at IS NOT NULL"),
+            "with_licences": one("SELECT COUNT(DISTINCT candidate_id) FROM candidate_licences"),
+            "new_30_days": one("SELECT COUNT(*) FROM candidates WHERE created_at >= ?", month_ago),
+        },
+        "employers": {
+            "total": one("SELECT COUNT(*) FROM employers e JOIN users u ON u.id = e.user_id WHERE u.email NOT LIKE ?", closed),
+            "accepted_current_terms": one("SELECT COUNT(DISTINCT employer_id) FROM terms_acceptances WHERE terms_version = ?",
+                                          current["version"]) if current else 0,
+            "new_30_days": one("SELECT COUNT(*) FROM employers e JOIN users u ON u.id = e.user_id "
+                               "WHERE e.created_at >= ? AND u.email NOT LIKE ?", month_ago, closed),
+        },
+        "jobs_open": one("SELECT COUNT(*) FROM jobs WHERE status = 'open'"),
+        "contact_requests": {s: one("SELECT COUNT(*) FROM contact_releases WHERE status = ?", s)
+                             for s in ("requested", "granted", "declined")},
+        "introductions": {"total": one("SELECT COUNT(*) FROM introductions"),
+                          "last_30_days": one("SELECT COUNT(*) FROM introductions WHERE unlocked_at >= ?", month_ago)},
+        "hires": {"total": one("SELECT COUNT(*) FROM placements WHERE status = 'recorded'"),
+                  "last_30_days": one("SELECT COUNT(*) FROM placements WHERE status = 'recorded' AND reported_at >= ?",
+                                      month_ago)},
+        "money_cents": {
+            "invoiced": one("SELECT SUM(total_cents) FROM invoices WHERE status IN ('issued', 'paid')"),
+            "paid": one("SELECT SUM(total_cents) FROM invoices WHERE status = 'paid'"),
+            "owed": one("SELECT SUM(total_cents) FROM invoices WHERE status = 'issued'"),
+            "scheduled": one("SELECT SUM(total_cents) FROM invoices WHERE status = 'scheduled'"),
+            "overdue": sum(r["total_cents"] for r in overdue),
+        },
+        "overdue_invoices": [dict(r) for r in overdue],
+        "removal_warnings_pending": one("SELECT COUNT(*) FROM account_activity WHERE warned_at IS NOT NULL"),
+    }
+
+
+def remove_admin(conn, principal, user_id: str, reason: Optional[str] = None) -> None:
+    """Admin: delete another admin's account (someone who has left, for example).
+
+    Their sign-in, sessions, two-factor details and recovery codes go. Records they made
+    (published terms, recorded payments, the activity log) keep their user id, which no longer
+    leads to a person. An admin can't remove themselves, and the last active admin can't be removed.
+    """
+    action = "admin.remove"
+    p = _authorize(conn, principal, action, "admin")
+    if user_id == p.user_id:
+        _deny(conn, p, action, "user", user_id, "ask another admin to remove your account")
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")  # count the admins and remove one as a single step
+    try:
+        row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise dl.NotFoundError(f"user not found: {user_id}")
+        if row["role"] != "admin":
+            raise dl.DataError("only admin accounts are removed here; candidates delete their own accounts "
+                               "and employers close theirs")
+        others = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?",
+                              (user_id,)).fetchone()[0]
+        if others == 0:
+            raise dl.DataError("this is the only active admin: invite another admin first")
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # cascades to sessions, two-factor, codes
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    _ok(conn, p, action, "user", user_id, "admin removed" + (f": {reason}" if reason else ""))
 
 
 def authorize_data_export(conn, principal, user_id: str) -> Principal:

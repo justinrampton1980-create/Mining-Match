@@ -4,7 +4,7 @@ import io
 import json
 import sqlite3
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 import access_control as ac
 import auth
@@ -374,3 +374,73 @@ class BillingPermissions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverdueInvoiceBlocksNewUnlocks(unittest.TestCase):
+    """Employer terms, section 7: no new candidates while an invoice is more than 7 days overdue."""
+
+    def setUp(self):
+        self.w = billing_world()
+        self.conn = self.w.conn
+        self.due = date.fromisoformat(self.conn.execute(
+            "SELECT due_date FROM invoices WHERE id = ?", (self.w.invoice_id,)).fetchone()["due_date"])
+        ac.set_contact_release(self.conn, self.w.p["c2"], self.w.e1, True)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def unlock(self, candidate, day):
+        return ac.unlock_candidate(self.conn, self.w.p["e1"], candidate, self.w.terms_v, today=day)
+
+    def test_a_week_of_grace_then_new_unlocks_stop_until_paid(self):
+        self.assertEqual(ac.overdue_invoices(self.conn, self.w.e1, self.due + timedelta(days=7)), [])
+        with self.assertRaises(dl.DataError) as err:
+            self.unlock(self.w.c2, self.due + timedelta(days=8))
+        self.assertIn("is overdue", str(err.exception))
+        self.assertEqual(self.w.audit(action="candidate.unlock", outcome="denied")[-1]["detail"][:16], "invoice overdue:")
+        # A candidate already unlocked stays available.
+        self.assertTrue(self.unlock(self.w.c1, self.due + timedelta(days=8)))
+        # Once paid, unlocking works again.
+        billing.mark_paid(self.conn, CFG, self.w.p["admin"], self.w.invoice_id, self.due + timedelta(days=9),
+                          today=self.due + timedelta(days=9))
+        self.assertTrue(self.unlock(self.w.c2, self.due + timedelta(days=9)))
+
+    def test_other_employers_are_not_affected(self):
+        ac.set_contact_release(self.conn, self.w.p["c2"], self.w.e2, True)
+        ac.accept_fee_terms(self.conn, self.w.p["e2"], self.w.terms_v)
+        self.assertTrue(ac.unlock_candidate(self.conn, self.w.p["e2"], self.w.c2, self.w.terms_v,
+                                            today=self.due + timedelta(days=30)))
+
+    def test_grace_period_setting(self):
+        from unittest import mock
+        import os
+        with mock.patch.dict(os.environ, {"MM_UNLOCK_OVERDUE_DAYS": "0"}):
+            self.assertEqual(len(ac.overdue_invoices(self.conn, self.w.e1, self.due + timedelta(days=1))), 1)
+        with mock.patch.dict(os.environ, {"MM_UNLOCK_OVERDUE_DAYS": "oops"}):
+            self.assertEqual(ac.overdue_invoices(self.conn, self.w.e1, self.due + timedelta(days=7)), [])
+
+
+class PilotOverview(unittest.TestCase):
+    def test_numbers_for_the_pilot(self):
+        w = billing_world()
+        try:
+            total = w.conn.execute("SELECT total_cents, due_date FROM invoices WHERE id = ?", (w.invoice_id,)).fetchone()
+            o = ac.pilot_overview(w.conn, w.p["admin"], today=TODAY)
+            self.assertEqual(o["candidates"]["total"], 2)
+            self.assertEqual(o["candidates"]["with_licences"], 1)
+            self.assertEqual(o["employers"]["total"], 2)
+            self.assertEqual(o["employers"]["accepted_current_terms"], 1)
+            self.assertEqual(o["jobs_open"], 2)
+            self.assertEqual(o["contact_requests"]["granted"], 1)
+            self.assertEqual((o["introductions"]["total"], o["hires"]["total"]), (1, 1))
+            self.assertEqual(o["money_cents"]["invoiced"], total["total_cents"])
+            self.assertEqual((o["money_cents"]["owed"], o["money_cents"]["paid"], o["money_cents"]["overdue"]),
+                             (total["total_cents"], 0, 0))
+            later = date.fromisoformat(total["due_date"]) + timedelta(days=1)
+            o = ac.pilot_overview(w.conn, w.p["admin"], today=later)
+            self.assertEqual(o["money_cents"]["overdue"], total["total_cents"])
+            self.assertEqual([i["company_name"] for i in o["overdue_invoices"]], ["Alpha Mining"])
+            # Nothing that identifies a candidate is in the overview.
+            self.assertNotIn("Jordan", str(o))
+        finally:
+            w.conn.close()

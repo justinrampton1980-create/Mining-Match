@@ -19,7 +19,8 @@ import math
 import re
 import sqlite3
 import uuid
-from datetime import date, datetime
+import os
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -68,6 +69,17 @@ def init_schema(conn: sqlite3.Connection) -> None:
 # --------------------------------------------------------------------------
 # Small helpers
 # --------------------------------------------------------------------------
+def local_today(tz_name: Optional[str] = None) -> date:
+    """Today's date where the business is (MM_TIMEZONE, default Australia/Brisbane)."""
+    name = tz_name or os.environ.get("MM_TIMEZONE", "Australia/Brisbane")
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(name)
+    except Exception:
+        tz = dt_timezone(timedelta(hours=10))  # Queensland: UTC+10 all year
+    return datetime.now(tz).date()
+
+
 def _new_id() -> str:
     return uuid.uuid4().hex
 
