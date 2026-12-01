@@ -303,12 +303,14 @@ def _send_already_registered(mailer: Mailer, base_url: str, email: str) -> None:
 
 
 def register(conn, mailer: Mailer, base_url: str, *, role: str, email: str, password: str,
-             ip: str, profile: dict) -> None:
+             ip: str, profile: dict, terms_version: Optional[int] = None) -> None:
     """Create a candidate or employer account and email a confirmation link.
 
     Returns nothing either way: if the email is already registered, its owner gets an email
     saying so instead, and the caller answers exactly as for a new account.
     profile: candidate {name, location?, phone?}; employer {company_name, contact_name?, phone?, location?}.
+    terms_version: the candidate terms version the new candidate ticked to agree to (required for candidates;
+    the caller checks it's the current one). Recorded only if the account is actually created.
     """
     if role not in ("candidate", "employer"):
         raise ValueError("role must be candidate or employer")
@@ -320,6 +322,8 @@ def register(conn, mailer: Mailer, base_url: str, *, role: str, email: str, pass
         raise ValueError(f"unknown profile fields: {sorted(set(profile) - allowed)}")
     if not str(profile.get(required) or "").strip():
         raise ValueError(f"{required} is required")
+    if role == "candidate" and not terms_version:
+        raise ValueError("you must agree to the candidate terms")
     _limit(conn, "email_ip", ip, EMAILS_PER_IP, "too many requests from this address, try again later")
     _record(conn, "email_ip", ip)
 
@@ -333,6 +337,7 @@ def register(conn, mailer: Mailer, base_url: str, *, role: str, email: str, pass
         if role == "candidate":
             candidate_id = dl.register_candidate(conn, email, password_hash=password_hash, **profile)
             user_id = conn.execute("SELECT user_id FROM candidates WHERE id = ?", (candidate_id,)).fetchone()[0]
+            dl.record_terms_agreement(conn, user_id, terms_version)
         else:
             employer_id = dl.register_employer(conn, email, password_hash=password_hash, **profile)
             user_id = conn.execute("SELECT user_id FROM employers WHERE id = ?", (employer_id,)).fetchone()[0]

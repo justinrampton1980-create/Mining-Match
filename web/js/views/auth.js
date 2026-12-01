@@ -1,6 +1,6 @@
 // Log in, sign up, confirm email, reset password.
-import { h, field, input, select, errorArea, onSubmit, actionButton, toast } from '../dom.js';
-import { post } from '../api.js';
+import { h, field, input, select, checkbox, errorArea, onSubmit, actionButton, toast } from '../dom.js';
+import { get, post } from '../api.js';
 import { ticket } from '../components.js';
 import { STATES, today, isoDate } from '../format.js';
 
@@ -132,6 +132,8 @@ export async function signup(ctx) {
   const contact = input({ autocomplete: 'name' });
   const phone = input({ type: 'tel', autocomplete: 'tel' });
   const state = select(STATES, '');
+  const { version: termsVersion } = await get('/terms/candidate');
+  const agree = termsAgreement();
   const roleFields = h('div', { class: 'stack' });
   const drawRole = () => {
     roleFields.replaceChildren(...(role === 'candidate'
@@ -141,7 +143,11 @@ export async function signup(ctx) {
         field('Phone (optional)', phone), field('State', state)]));
     name.required = role === 'candidate';
     company.required = role === 'employer';
+    agree.box.required = role === 'candidate';
+    agreeSlot.replaceChildren(role === 'candidate' ? agree.el
+      : h('p', { class: 'small muted' }, 'Before you can see a candidate’s name and contact details, you’ll be asked to accept our placement terms.'));
   };
+  const agreeSlot = h('div', {});
   const option = (value, label) => h('label', { class: 'choice' },
     h('input', { type: 'radio', name: 'role', value, checked: role === value, onchange: () => { role = value; drawRole(); } }), label);
   drawRole();
@@ -150,10 +156,11 @@ export async function signup(ctx) {
   const form = onSubmit(h('form', { class: 'stack' },
     h('fieldset', { class: 'choices' }, h('legend', { class: 'visually-hidden' }, 'Account type'),
       option('candidate', 'I’m looking for work'), option('employer', 'I’m hiring')),
-    roleFields, field('Email', email), field('Password', password, PASSWORD_HINT),
+    roleFields, field('Email', email), field('Password', password, PASSWORD_HINT), agreeSlot,
     error.el, h('button', { type: 'submit', class: 'btn primary' }, 'Create account')), error, async () => {
     const body = { email: email.value, password: password.value };
-    if (role === 'candidate') Object.assign(body, { name: name.value, location: state.value || null, phone: phone.value || null });
+    if (role === 'candidate') Object.assign(body, { name: name.value, location: state.value || null, phone: phone.value || null,
+      accept_terms_version: termsVersion });
     else Object.assign(body, { company_name: company.value, contact_name: contact.value || null, phone: phone.value || null, location: state.value || null });
     await post(`/auth/register/${role}`, body);
     ctx.go(`/check-email?email=${encodeURIComponent(email.value)}`);
@@ -166,6 +173,36 @@ export async function signup(ctx) {
         h('a', { href: '/privacy', target: '_blank', rel: 'noopener' }, 'privacy policy'),
         ' explains. Employers only get a candidate’s name and contact details after the candidate agrees.'),
       h('p', { class: 'small' }, 'Already have an account? ', h('a', { href: '#/login' }, 'Log in'))));
+}
+
+/** The "I agree to the candidate terms" tick box. The terms open in a new tab so nothing typed is lost. */
+function termsAgreement() {
+  const agree = checkbox('', false);
+  agree.el.lastChild.replaceChildren('I agree to the ',
+    h('a', { href: '/terms', target: '_blank', rel: 'noopener' }, 'candidate terms'));
+  return agree;
+}
+
+/** Candidates who haven't agreed to the current terms (signed up earlier, or the terms changed) see this first. */
+export async function acceptTerms(ctx) {
+  const { version } = await get('/terms/candidate');
+  const agree = termsAgreement();
+  agree.box.required = true;
+  const error = errorArea();
+  const form = onSubmit(h('form', { class: 'stack' }, agree.el, error.el,
+    h('button', { type: 'submit', class: 'btn primary' }, 'Agree and continue')), error, async () => {
+    await post('/terms/candidate/accept', { version });
+    await ctx.refresh();
+    ctx.go(ctx.home());
+  });
+  return h('div', { class: 'stack narrow' },
+    h('h1', {}, 'Our candidate terms'),
+    h('p', { class: 'lede' }, 'Please read and agree to our candidate terms to keep using Mining Match. '
+      + 'They explain that the service is free for you, how matching works and when employers see your details.'),
+    h('p', {}, h('a', { href: '/terms', target: '_blank', rel: 'noopener' }, 'Read the candidate terms'), ' (opens in a new tab).'),
+    h('section', { class: 'panel stack' }, form),
+    h('p', { class: 'small muted' }, 'Don’t want to agree? You can ',
+      h('a', { href: '#/account' }, 'download your data or delete your account'), ' instead.'));
 }
 
 export async function checkEmail(ctx) {

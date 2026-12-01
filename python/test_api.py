@@ -19,6 +19,7 @@ import auth
 import two_factor
 import billing
 import data_layer as dl
+import legal_pages
 import reminders
 from storage import LocalStorage, sniff_type
 
@@ -56,6 +57,8 @@ def docx_bytes() -> bytes:
         z.writestr("word/document.xml", "<w:document/>")
     return buf.getvalue()
 
+
+AGREE = {"accept_terms_version": legal_pages.candidate_terms_version()}  # a candidate sign-up agrees to the current terms
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
@@ -115,7 +118,8 @@ class ApiTest(unittest.TestCase):
             return self.client.post(path, json={"challenge": started["challenge"], "code": code})
 
     def signup(self, role, email, **profile):
-        r = self.client.post(f"/auth/register/{role}", json={"email": email, "password": PASSWORD, **profile})
+        terms = AGREE if role == "candidate" else {}
+        r = self.client.post(f"/auth/register/{role}", json={"email": email, "password": PASSWORD, **terms, **profile})
         self.assertEqual(r.status_code, 202, r.text)
         r = self.client.post("/auth/verify-email", json={"token": self.token_from_email(email)})
         self.assertEqual(r.status_code, 200, r.text)
@@ -213,7 +217,7 @@ class HiringFlow(ApiTest):
 
 class SignUpAndLogin(ApiTest):
     def test_signup_and_reset_never_reveal_who_has_an_account(self):
-        body = {"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan"}
+        body = {"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan", **AGREE}
         first = self.client.post("/auth/register/candidate", json=body)
         again = self.client.post("/auth/register/candidate", json={**body, "name": "Someone else"})
         self.assertEqual((first.status_code, first.json()), (again.status_code, again.json()))
@@ -230,7 +234,7 @@ class SignUpAndLogin(ApiTest):
     def test_unconfirmed_accounts_cannot_log_in_and_stay_hidden(self):
         eh, _ = self.employer()
         self.client.post("/auth/register/candidate",
-                         json={"email": "new@example.com", "password": PASSWORD, "name": "New"})
+                         json={"email": "new@example.com", "password": PASSWORD, "name": "New", **AGREE})
         r = self.client.post("/auth/login", json={"email": "new@example.com", "password": PASSWORD})
         self.assertEqual(r.status_code, 403)
         found = self.client.post("/search/candidates", json={"criteria": {}}, headers=eh).json()
@@ -242,7 +246,7 @@ class SignUpAndLogin(ApiTest):
     def test_weak_passwords_rejected(self):
         for pw in ("short", "password123", "aaaaaaaaaaaa", "jordan-is-great"):
             r = self.client.post("/auth/register/candidate",
-                                 json={"email": "jordan@example.com", "password": pw, "name": "J"})
+                                 json={"email": "jordan@example.com", "password": pw, "name": "J", **AGREE})
             self.assertEqual(r.status_code, 400, pw)
 
     def test_failed_logins_from_one_address_make_that_address_wait(self):
@@ -290,7 +294,7 @@ class SignUpAndLogin(ApiTest):
 
     def test_signup_takes_the_same_work_whether_or_not_the_email_is_taken(self):
         self.candidate()
-        body = {"password": PASSWORD, "name": "Someone"}
+        body = {"password": PASSWORD, "name": "Someone", **AGREE}
         with mock.patch.object(auth, "hash_password", wraps=auth.hash_password) as hashed:
             self.client.post("/auth/register/candidate", json={"email": "jordan@example.com", **body})
             taken = hashed.call_count
@@ -564,6 +568,59 @@ class Website(ApiTest):
         self.assertEqual(self.client.get("/me").headers["content-security-policy"],
                          "default-src 'none'; frame-ancestors 'none'")
 
+    def test_candidate_terms_agreement(self):
+        version = AGREE["accept_terms_version"]
+        self.assertEqual(self.client.get("/terms/candidate").json(), {"version": version, "url": "/terms"})
+        base = {"email": "t@example.com", "password": PASSWORD, "name": "Terry"}
+        r = self.client.post("/auth/register/candidate", json=base)
+        self.assertEqual(r.status_code, 422)  # no agreement, no account
+        r = self.client.post("/auth/register/candidate", json={**base, "accept_terms_version": version + 1})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("terms have changed", r.json()["detail"])
+        self.assertEqual(len(self.outbox.messages), 0)
+        # Signing up records the version agreed to, so the new candidate isn't asked again.
+        h, me = self.signup("candidate", "t@example.com", name="Terry")
+        self.assertIsNone(self.client.get("/me", headers=h).json()["terms_required"])
+        conn = dl.connect(self.db)
+        try:
+            row = conn.execute("SELECT version, agreed_at FROM terms_agreements t JOIN users u ON u.id = t.user_id "
+                               "WHERE u.email = 't@example.com'").fetchone()
+        finally:
+            conn.close()
+        self.assertEqual(row["version"], version)
+        self.assertTrue(row["agreed_at"])
+        export = zipfile.ZipFile(io.BytesIO(self.client.get("/me/export", headers=h).content))
+        agreed = json.loads(export.read("data.json"))["terms_agreed"]
+        self.assertEqual([(a["document"], a["version"]) for a in agreed], [("candidate", version)])
+
+    def test_existing_candidates_agree_at_next_login(self):
+        h, me = self.candidate()
+        conn = dl.connect(self.db)
+        try:
+            with conn:  # as if they'd signed up before the terms existed
+                conn.execute("DELETE FROM terms_agreements")
+        finally:
+            conn.close()
+        version = AGREE["accept_terms_version"]
+        self.assertEqual(self.client.get("/me", headers=h).json()["terms_required"], version)
+        r = self.client.post("/terms/candidate/accept", json={"version": version + 1}, headers=h)
+        self.assertEqual(r.status_code, 409)
+        r = self.client.post("/terms/candidate/accept", json={"version": version}, headers=h)
+        self.assertEqual(r.json(), {"ok": True, "version": version})
+        self.assertIsNone(self.client.get("/me", headers=h).json()["terms_required"])
+        # Agreeing again changes nothing; employers have their own placement terms instead.
+        self.assertEqual(self.client.post("/terms/candidate/accept", json={"version": version}, headers=h).status_code, 200)
+        eh, _ = self.employer()
+        self.assertIsNone(self.client.get("/me", headers=eh).json()["terms_required"])
+        self.assertEqual(self.client.post("/terms/candidate/accept", json={"version": version}, headers=eh).status_code, 403)
+
+    def test_terms_page(self):
+        r = self.client.get("/terms")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Candidate terms of use", r.text)
+        self.assertNotIn("Appendix", r.text)
+        self.assertIn("script-src 'self'", r.headers["content-security-policy"])
+
     def test_privacy_page(self):
         r = self.client.get("/privacy")
         self.assertEqual(r.status_code, 200)
@@ -575,7 +632,7 @@ class Website(ApiTest):
         self.assertIn('href="/privacy"', self.client.get("/").text)  # linked from every screen
 
     def test_email_links_open_app_screens(self):
-        self.client.post("/auth/register/candidate", json={"email": "n@example.com", "password": PASSWORD, "name": "N"})
+        self.client.post("/auth/register/candidate", json={"email": "n@example.com", "password": PASSWORD, "name": "N", **AGREE})
         self.assertIn("https://miningmatch.example/#/verify-email?token=", self.outbox.messages[-1]["body"])
 
     def test_catalog_suggestions(self):

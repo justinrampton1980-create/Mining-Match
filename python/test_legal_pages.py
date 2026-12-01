@@ -1,7 +1,7 @@
-"""Tests for the privacy page builder. Run: python -m unittest -v test_privacy_page"""
+"""Tests for the legal pages builder. Run: python -m unittest -v test_legal_pages"""
 import unittest
 
-import privacy_page as pp
+import legal_pages as pp
 
 SAMPLE = """# Mining Match privacy policy (draft)
 
@@ -36,10 +36,25 @@ Secret note.
 
 
 class Builder(unittest.TestCase):
-    def test_published_page_matches_the_policy(self):
-        # If this fails, the policy was edited without rebuilding the page: run `python -m privacy_page`.
-        self.assertEqual(pp.OUTPUT.read_text(encoding="utf-8"), pp.build(pp.SOURCE.read_text(encoding="utf-8")))
+    def test_published_pages_match_their_documents(self):
+        # If this fails, a document was edited without rebuilding its page: run `python -m legal_pages`.
+        for page in pp.PAGES:
+            with self.subTest(page=page.output.name):
+                self.assertEqual(page.output.read_text(encoding="utf-8"),
+                                 pp.build(page.source.read_text(encoding="utf-8"), page))
         self.assertEqual(pp.main(["--check"]), 0)
+
+    def test_terms_page_and_version(self):
+        page = pp.TERMS.output.read_text(encoding="utf-8")
+        self.assertIn("<title>Candidate terms | Mining Match</title>", page)
+        self.assertIn('<h1 id="candidate-terms-of-use">Candidate terms of use</h1>', page)
+        self.assertNotIn("Appendix", page)
+        self.assertIsInstance(pp.candidate_terms_version(), int)
+        self.assertGreaterEqual(pp.candidate_terms_version(), 1)
+        self.assertEqual(pp.version_of("# Candidate terms of use\n\nVersion 7. Last updated: today.\n",
+                                       "# Candidate terms of use"), 7)
+        with self.assertRaises(ValueError):
+            pp.version_of("# Candidate terms of use\n\nNo version here.\n", "# Candidate terms of use")
 
     def test_only_the_policy_itself_is_published(self):
         page = pp.build(SAMPLE)

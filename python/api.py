@@ -33,6 +33,7 @@ import billing
 import monitoring
 import data_export
 import data_layer as dl
+import legal_pages
 import reminders
 import two_factor
 from storage import LocalStorage, sniff_type
@@ -63,6 +64,11 @@ class RegisterCandidateIn(In):
     name: Short
     location: OptShort = None
     phone: OptShort = None
+    accept_terms_version: Annotated[int, Field(ge=1, le=100000)]  # the candidate terms version they ticked to agree to
+
+
+class TermsAcceptIn(In):
+    version: Annotated[int, Field(ge=1, le=100000)]
 
 
 class RegisterEmployerIn(In):
@@ -338,7 +344,7 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
         if request.url.scheme == "https":  # behind nginx, uvicorn's --proxy-headers sets this
             response.headers["Strict-Transport-Security"] = HSTS
         path = request.url.path
-        if path in ("/", "/privacy") or path.startswith("/assets/"):
+        if path in ("/", "/privacy", "/terms") or path.startswith("/assets/"):
             response.headers["Content-Security-Policy"] = WEB_CSP
             response.headers["Cache-Control"] = "no-cache"  # reuse, but check for updates
         else:
@@ -445,12 +451,36 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
     def health():
         return {"ok": True}
 
+    def check_terms_version(version: int) -> int:
+        """Refuse an agreement to anything but the current candidate terms (they changed after the page loaded)."""
+        current = legal_pages.candidate_terms_version()
+        if version != current:
+            raise dl.DataError("the candidate terms have changed since this page was opened: "
+                               "reload the page, read them and agree again")
+        return current
+
     @app.post("/auth/register/candidate", status_code=202, tags=["auth"])
     def register_candidate(body: RegisterCandidateIn, conn: Conn, client_ip: IP):
-        profile = body.model_dump(exclude={"email", "password"}, exclude_none=True)
+        version = check_terms_version(body.accept_terms_version)
+        profile = body.model_dump(exclude={"email", "password", "accept_terms_version"}, exclude_none=True)
         auth.register(conn, mailer, base_url, role="candidate", email=body.email, password=body.password,
-                      ip=client_ip, profile=profile)
+                      ip=client_ip, profile=profile, terms_version=version)
         return CHECK_EMAIL
+
+    @app.get("/terms/candidate", tags=["auth"])
+    def candidate_terms():
+        """The current candidate terms version, for the sign-up form and the accept screen."""
+        return {"version": legal_pages.candidate_terms_version(), "url": "/terms"}
+
+    @app.post("/terms/candidate/accept", tags=["auth"])
+    def accept_candidate_terms(body: TermsAcceptIn, me: Me, conn: Conn):
+        """A candidate who signed up before these terms (or before a new version) agrees to them."""
+        if me.role != "candidate":
+            raise ac.AccessDenied("candidates only")
+        version = check_terms_version(body.version)
+        dl.record_terms_agreement(conn, me.user_id, version)
+        ac.audit_allowed(conn, me, "terms.agree", "user", me.user_id, f"candidate terms version {version}")
+        return {"ok": True, "version": version}
 
     @app.post("/auth/register/employer", status_code=202, tags=["auth"])
     def register_employer(body: RegisterEmployerIn, conn: Conn, client_ip: IP):
@@ -538,8 +568,13 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
     @app.get("/me", tags=["auth"])
     def whoami(me: Me, conn: Conn):
         email = conn.execute("SELECT email FROM users WHERE id = ?", (me.user_id,)).fetchone()["email"]
+        terms_required = None  # a candidate who hasn't agreed to the current terms sees the accept screen first
+        if me.role == "candidate":
+            version = legal_pages.candidate_terms_version()
+            if not dl.has_agreed_terms(conn, me.user_id, version):
+                terms_required = version
         return {"user_id": me.user_id, "role": me.role, "email": email,
-                "candidate_id": me.candidate_id, "employer_id": me.employer_id}
+                "candidate_id": me.candidate_id, "employer_id": me.employer_id, "terms_required": terms_required}
 
     # ========================================================== candidates
     @app.get("/candidates/{candidate_id}", tags=["candidates"])
@@ -923,8 +958,13 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
 
         if (Path(web_dir) / "privacy.html").exists():
             @app.get("/privacy", include_in_schema=False)
-            def privacy_policy():  # built from docs/PRIVACY_POLICY.md by privacy_page.py
+            def privacy_policy():  # built from docs/PRIVACY_POLICY.md by legal_pages.py
                 return FileResponse(Path(web_dir) / "privacy.html", media_type="text/html")
+
+        if (Path(web_dir) / "terms.html").exists():
+            @app.get("/terms", include_in_schema=False)
+            def candidate_terms_page():  # built from docs/CANDIDATE_TERMS.md by legal_pages.py
+                return FileResponse(Path(web_dir) / "terms.html", media_type="text/html")
 
     return app
 

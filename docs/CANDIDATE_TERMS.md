@@ -4,11 +4,13 @@
 
 Words in [square brackets] are placeholders to fill in. The appendices at the end are for you and your lawyer. They are not part of the published terms.
 
+**On the website:** shown at `/terms`, built from this file by `python -m legal_pages` (run it in `python/` after any change). Candidates tick to accept them when they sign up. **Raise the version number** in the first line of the terms for any change candidates must agree to again: everyone is then asked to accept the new version at their next login. Fixing a typo doesn't need a new version.
+
 ---
 
 # Candidate terms of use
 
-Last updated: [date]. Apply from: [date].
+Version 1. Last updated: [date]. Apply from: [date].
 
 ## 1. About these terms
 
@@ -118,7 +120,7 @@ These terms are governed by the law of [Queensland]. You and we can bring a clai
 
 # Appendix A: notes for your lawyer
 
-1. **How candidates accept the terms.** Sign-up doesn't yet ask anyone to accept terms; it only links to the privacy policy. Recommend a required "I agree to the candidate terms" checkbox at sign-up, recording the terms version and the time, as the app already does for employers' fee terms. Existing candidates would accept at their next login. This needs building.
+1. **How candidates accept the terms.** Built: sign-up has a required "I agree to the candidate terms" tick box linking to `/terms`, and the server records the version and time. Candidates who signed up earlier, or after a new version, must agree on an "Our candidate terms" screen before using the app. Confirm this clickwrap is enough, and when a change should need a new version.
 2. **No fees to candidates.** Every state bans charging job seekers. WA's Employment Agents Act 1976 covers anyone paid by employers to find employees, and Mining Match very likely needs a WA licence. Confirm section 2 and the business model fit the WA rules, and whether the WA licence must be mentioned in the terms.
 3. **Unfair contract terms.** These are standard-form consumer contracts, so the unfair contract terms rules apply, with penalties since November 2023. Check sections 10 (suspension), 12 (liability) and 14 (changes) in particular.
 4. **Australian Consumer Law.** Section 12 keeps consumer guarantees in place. Confirm the wording, and whether a service that is free to candidates attracts the guarantees at all.

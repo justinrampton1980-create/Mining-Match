@@ -5,7 +5,7 @@
 
 Words in [square brackets] are placeholders to fill in. The appendices at the end are for you and your lawyer. They are not part of the published policy.
 
-**On the website:** the policy is shown at `/privacy`, built from this file. After any change, run `python -m privacy_page` in `python/` to rebuild `web/privacy.html`. While placeholders remain, the page is marked as a draft.
+**On the website:** the policy is shown at `/privacy`, built from this file. After any change, run `python -m legal_pages` in `python/` to rebuild `web/privacy.html`. While placeholders remain, the page is marked as a draft.
 
 ---
 

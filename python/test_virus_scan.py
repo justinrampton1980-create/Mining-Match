@@ -14,6 +14,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 import access_control as ac
+import legal_pages
 import api
 import auth
 import data_layer as dl
@@ -235,7 +236,8 @@ class UploadsAreScanned(unittest.TestCase):
                                   scan_upload=ClamdScanner(socket_path=self.sock, timeout=1))
         self.client = TestClient(self.app)
         r = self.client.post("/auth/register/candidate",
-                             json={"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan"})
+                             json={"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan",
+                                   "accept_terms_version": legal_pages.candidate_terms_version()})
         self.assertEqual(r.status_code, 202, r.text)
         token = self.outbox.messages[-1]["body"].split("token=")[1].split()[0]
         self.client.post("/auth/verify-email", json={"token": token})
@@ -310,7 +312,8 @@ class RealClamd(UploadsAreScanned):
         self.client.close()
         self.client = TestClient(self.app)
         r = self.client.post("/auth/register/candidate",
-                             json={"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan"})
+                             json={"email": "jordan@example.com", "password": PASSWORD, "name": "Jordan",
+                                   "accept_terms_version": legal_pages.candidate_terms_version()})
         token = self.outbox.messages[-1]["body"].split("token=")[1].split()[0]
         self.client.post("/auth/verify-email", json={"token": token})
         r = self.client.post("/auth/login", json={"email": "jordan@example.com", "password": PASSWORD})

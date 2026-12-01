@@ -1,13 +1,17 @@
-"""Build the website's privacy page (web/privacy.html) from docs/PRIVACY_POLICY.md.
+"""Build the website's legal pages from the documents in docs/.
 
-The policy is written and reviewed in the Markdown file; this turns its published part (from
-"# Privacy policy" up to the appendices, which are notes for the lawyer) into a plain HTML page
-served at /privacy. It needs no JavaScript, so it can be linked from emails and read anywhere.
+    docs/PRIVACY_POLICY.md   -> web/privacy.html, served at /privacy
+    docs/CANDIDATE_TERMS.md  -> web/terms.html,   served at /terms
 
-    python -m privacy_page          rebuild web/privacy.html after editing the policy
-    python -m privacy_page --check  exit 1 if web/privacy.html is out of date (the tests do this too)
+Each document is written and reviewed in Markdown; this turns its published part (from its main
+heading up to the appendices, which are notes for the lawyer) into a plain HTML page. The pages need
+no JavaScript, so they can be linked from emails and read anywhere.
 
-While the policy still has [placeholders], the page says it is a draft and highlights them.
+    python -m legal_pages          rebuild both pages after editing a document
+    python -m legal_pages --check  exit 1 if a page is out of date (the tests do this too)
+
+While a document still has [placeholders], its page says it is a draft and highlights them.
+candidate_terms_version() reads "Version N." from the candidate terms: the version candidates accept.
 Only the Markdown the policy uses is understood: headings, paragraphs, bullet lists (one level of
 nesting), tables and **bold**. Anything else shows as plain text.
 """
@@ -19,19 +23,31 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "docs" / "PRIVACY_POLICY.md"
-OUTPUT = ROOT / "web" / "privacy.html"
-START = "# Privacy policy"
 STOP = "# Appendix"
 PLACEHOLDER = re.compile(r"\[[^\]\n]+\]")
 
 
-def published_part(markdown: str) -> str:
+class Page:
+    def __init__(self, source: str, output: str, heading: str, title: str, description: str):
+        self.source, self.output = ROOT / "docs" / source, ROOT / "web" / output
+        self.heading, self.title, self.description = heading, title, description
+
+
+PRIVACY = Page("PRIVACY_POLICY.md", "privacy.html", "# Privacy policy", "Privacy policy",
+               "How Mining Match collects, uses and protects personal information.")
+TERMS = Page("CANDIDATE_TERMS.md", "terms.html", "# Candidate terms of use", "Candidate terms",
+             "The terms for using Mining Match to find work.")
+PAGES = (PRIVACY, TERMS)
+# Kept for the privacy page's tests and anything that still refers to them.
+SOURCE, OUTPUT, START = PRIVACY.source, PRIVACY.output, PRIVACY.heading
+
+
+def published_part(markdown: str, heading: str = START) -> str:
     lines = markdown.splitlines()
     try:
-        start = next(i for i, line in enumerate(lines) if line.strip() == START)
+        start = next(i for i, line in enumerate(lines) if line.strip() == heading)
     except StopIteration:
-        raise ValueError(f"{SOURCE.name} has no '{START}' heading") from None
+        raise ValueError(f"no '{heading}' heading") from None
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(STOP)), len(lines))
     return "\n".join(lines[start:end]).strip()
 
@@ -120,22 +136,36 @@ def to_html(markdown: str) -> str:
     return "\n".join(blocks)
 
 
-def build(markdown: str) -> str:
+def version_of(markdown: str, heading: str) -> int:
+    """The N in a "Version N." line of the published part."""
+    m = re.search(r"^Version (\d+)\.", published_part(markdown, heading), re.MULTILINE)
+    if not m:
+        raise ValueError(f"no 'Version N.' line under '{heading}'")
+    return int(m.group(1))
+
+
+def candidate_terms_version() -> int:
+    """The current version of the candidate terms: what sign-up and the accept screen record."""
+    return version_of(TERMS.source.read_text(encoding="utf-8"), TERMS.heading)
+
+
+def build(markdown: str, page: Page = PRIVACY) -> str:
     """The whole page."""
-    policy = published_part(markdown)
+    policy = published_part(markdown, page.heading)
     draft = bool(PLACEHOLDER.search(policy))
-    notice = ('<p class="notice warn" role="note"><strong>Draft.</strong> This privacy policy hasn’t been '
-              'finalised yet. Highlighted parts are still to be filled in.</p>\n' if draft else "")
+    subject = "These candidate terms haven’t" if page is TERMS else f"This {page.title.lower()} hasn’t"
+    notice = (f'<p class="notice warn" role="note"><strong>Draft.</strong> {subject} been finalised yet. '
+              'Highlighted parts are still to be filled in.</p>\n' if draft else "")
     return f"""<!doctype html>
-<!-- Built from docs/PRIVACY_POLICY.md by python/privacy_page.py. Edit the policy there, then run
-     `python -m privacy_page` in python/. Don't edit this file by hand. -->
+<!-- Built from docs/{page.source.name} by python/legal_pages.py. Edit the document there, then run
+     `python -m legal_pages` in python/. Don't edit this file by hand. -->
 <html lang="en-AU">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f2b33">
-  <meta name="description" content="How Mining Match collects, uses and protects personal information.">
-  <title>Privacy policy | Mining Match</title>
+  <meta name="description" content="{page.description}">
+  <title>{page.title} | Mining Match</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
 </head>
@@ -156,18 +186,23 @@ def build(markdown: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    page = build(SOURCE.read_text(encoding="utf-8"))
-    current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else None
-    if "--check" in argv:
-        if current != page:
-            print(f"{OUTPUT.relative_to(ROOT)} is out of date: run `python -m privacy_page` in python/.")
-            return 1
-        print(f"{OUTPUT.relative_to(ROOT)} is up to date.")
-        return 0
-    OUTPUT.write_text(page, encoding="utf-8")
-    print(f"Wrote {OUTPUT.relative_to(ROOT)}" + (" (draft: placeholders remain)" if PLACEHOLDER.search(published_part(
-        SOURCE.read_text(encoding="utf-8"))) else ""))
-    return 0
+    stale = 0
+    for page in PAGES:
+        markdown = page.source.read_text(encoding="utf-8")
+        built = build(markdown, page)
+        current = page.output.read_text(encoding="utf-8") if page.output.exists() else None
+        name = page.output.relative_to(ROOT)
+        if "--check" in argv:
+            if current != built:
+                print(f"{name} is out of date: run `python -m legal_pages` in python/.")
+                stale += 1
+            else:
+                print(f"{name} is up to date.")
+            continue
+        page.output.write_text(built, encoding="utf-8")
+        draft = PLACEHOLDER.search(published_part(markdown, page.heading))
+        print(f"Wrote {name}" + (" (draft: placeholders remain)" if draft else ""))
+    return 1 if stale else 0
 
 
 if __name__ == "__main__":

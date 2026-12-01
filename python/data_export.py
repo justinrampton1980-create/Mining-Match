@@ -46,6 +46,7 @@ data.json holds everything Mining Match stores about this account:
   shortlists       (candidates) employers' shortlists you're on, with their status and notes
   hires            (candidates) jobs employers recorded you as starting
   reminders        (candidates) licence expiry reminders sent to you
+  terms_agreed     (candidates) which version of the candidate terms you agreed to, and when
   employer         (employers) your company details, jobs and accepted placement terms
   activity         things you did on the site (most recent {limit:,}), for your records
 
@@ -170,6 +171,8 @@ def collect(conn, user_id: str) -> tuple[dict, list]:
     if cand:
         data["candidate"] = _candidate_part(conn, cand["id"])
         data.update(_candidate_links(conn, cand["id"]))
+        data["terms_agreed"] = _rows(conn, "SELECT document, version, agreed_at FROM terms_agreements "
+                                           "WHERE user_id = ? ORDER BY agreed_at, version", (user_id,))
         files = [(r["id"], r["filename"], r["storage_key"]) for r in conn.execute(
             "SELECT id, filename, storage_key FROM documents WHERE candidate_id = ? ORDER BY uploaded_at", (cand["id"],))]
     emp = conn.execute("SELECT id FROM employers WHERE user_id = ?", (user_id,)).fetchone()

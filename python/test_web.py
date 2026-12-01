@@ -136,6 +136,8 @@ class HiringFlowInBrowser(unittest.TestCase):
                 control.fill(value)
         page.get_by_label("Email", exact=True).fill(email)
         page.get_by_label("Password", exact=True).fill(PASSWORD)
+        if page.get_by_label("I agree to the candidate terms").count():
+            page.get_by_label("I agree to the candidate terms").check()
         self.shot(page, f"signup-{role_label[:5].strip()}")
         page.get_by_role("button", name="Create account").click()
         expect(page.get_by_role("heading", name="Check your email")).to_be_visible()

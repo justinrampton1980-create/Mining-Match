@@ -30,6 +30,7 @@ These carry out the business model agreed so far: Mining Match introduces candid
 |---|---|
 | Placement-only model | Mining Match introduces candidates and invoices employers. It never pays workers or sets their rosters, so the model stays outside labour hire licensing. Keep it that way, and confirm with your lawyer. |
 | Candidates never pay | There's no billing of candidates anywhere in the code. |
+| Candidates agree to terms | Sign-up needs a ticked "I agree to the candidate terms", and the version and time are recorded. A new version is agreed at the next login. |
 | Fee terms accepted before any contact | An employer can't see a candidate's contact details until they've ticked acceptance of the current published fee terms. The acceptance is recorded with the version, the employer and the time. |
 | Terms can't be changed after the fact | Each published version (fee %, minimum fee, what the % applies to, fee window, guarantee days, full text) is permanent. The database refuses edits and deletions. New terms are a new version that employers must accept again. |
 | Proof of introduction | Each unlock is recorded as an introduction (candidate, employer, job, terms version, date). It's kept even if the candidate later deletes their account. This is your evidence if an employer hires someone you introduced within the fee window. |

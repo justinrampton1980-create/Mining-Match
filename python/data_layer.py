@@ -319,6 +319,18 @@ def update_candidate(conn: sqlite3.Connection, candidate_id: str, **fields: Any)
             raise NotFoundError(f"candidate not found: {candidate_id}")
 
 
+def record_terms_agreement(conn: sqlite3.Connection, user_id: str, version: int, document: str = "candidate") -> None:
+    """Note that a user agreed to a version of the terms. Agreeing twice keeps the first time."""
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO terms_agreements (user_id, document, version) VALUES (?, ?, ?)",
+                     (user_id, document, int(version)))
+
+
+def has_agreed_terms(conn: sqlite3.Connection, user_id: str, version: int, document: str = "candidate") -> bool:
+    return conn.execute("SELECT 1 FROM terms_agreements WHERE user_id = ? AND document = ? AND version = ?",
+                        (user_id, document, int(version))).fetchone() is not None
+
+
 def record_login(conn: sqlite3.Connection, user_id: str, now: int) -> None:
     """Note a login: restarts the inactivity clock and cancels any removal warning. Doesn't commit."""
     conn.execute(

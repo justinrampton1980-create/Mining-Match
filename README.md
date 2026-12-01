@@ -176,7 +176,7 @@ ranked = ac.rank_candidates_for_job(conn, me, job_id, eligible_only=True)
 - **First admin.** Create the first admin from a command line (see "Running the API"). This only works while no admin exists. After that, admins invite admins through the API.
 - **Two-factor for admins.** `POST /auth/login` gives admins `{two_factor: "required" | "setup", challenge}` instead of a session. Finish with `POST /auth/login/two-factor` (code or recovery code), or on the first login `POST /auth/two-factor/setup` then `POST /auth/two-factor/setup/confirm`. See `python/two_factor.py`.
 
-**Upgrading an existing database:** run the files in `db/migrations/` in order, once each (`001_access_control.sql`, `002_auth_and_fees.sql`, `003_billing.sql`, `004_licence_reminders.sql`, `005_two_factor.sql`, `006_monitoring.sql`, then `007_account_activity.sql`). New databases get everything from `schema.sql`; the app also creates the new tables from 005 and 007 on start-up. Migration 002 marks existing accounts as confirmed so nobody is locked out.
+**Upgrading an existing database:** run the files in `db/migrations/` in order, once each (`001_access_control.sql`, `002_auth_and_fees.sql`, `003_billing.sql`, `004_licence_reminders.sql`, `005_two_factor.sql`, `006_monitoring.sql`, `007_account_activity.sql`, then `008_terms_agreements.sql`). New databases get everything from `schema.sql`; the app also creates the new tables from 005, 007 and 008 on start-up. After 008, existing candidates are asked to agree to the candidate terms at their next login. Migration 002 marks existing accounts as confirmed so nobody is locked out.
 
 ## HTTP API
 
@@ -210,7 +210,8 @@ Without `MM_SMTP_HOST`, emails are printed in the console instead of being sent.
 
 | Area | Endpoints |
 |---|---|
-| Sign-up and login | `POST /auth/register/candidate`, `/auth/register/employer`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/logout`, `/auth/password-reset/request`, `/auth/password-reset/confirm`, `/auth/change-password`; `GET /me` |
+| Sign-up and login | `POST /auth/register/candidate`, `/auth/register/employer`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/logout`, `/auth/password-reset/request`, `/auth/password-reset/confirm`, `/auth/change-password`; `GET /me` (includes `terms_required` for a candidate who hasn't agreed to the current candidate terms) |
+| Candidate terms | `GET /terms/candidate` (current version); `POST /terms/candidate/accept`. Candidate sign-up needs `accept_terms_version`, the current version |
 | Candidate profile | `GET/PATCH/DELETE /candidates/{id}`; `PUT/DELETE /candidates/{id}/licences`, `/qualifications`, `/skills`; `POST /candidates/{id}/experience`; `DELETE /experience/{id}`; `GET /candidates/{id}/matching-jobs` |
 | Documents | `POST/GET /candidates/{id}/documents`; `GET /documents/{id}/file`; `DELETE /documents/{id}`; `POST /documents/{id}/verify` |
 | Contact and unlock | `POST /candidates/{id}/contact-request`; `GET /contact-requests`; `PUT /contact-releases/{employer_id}`; `POST /candidates/{id}/unlock` |
@@ -252,12 +253,14 @@ Clients send `Authorization: Bearer <token>` from `/auth/login`. Errors: 400 bad
 
 | Who | Screens |
 |---|---|
-| Everyone | Log in, sign up (looking for work or hiring), confirm email, forgot and reset password, account (change password, log out), **Privacy policy** at `/privacy` (linked in the footer of every screen and on the sign-up form) |
+| Everyone | Log in, sign up (looking for work or hiring), confirm email, forgot and reset password, account (change password, log out), **Privacy policy** at `/privacy` and **candidate terms** at `/terms` (linked in the footer of every screen and on the sign-up form) |
 | Candidates | **Profile**: licences shown as tickets with expiry status, qualifications, skills, work history, documents, details and visibility. **Jobs**: open jobs ranked for them, with what's missing. **Requests**: approve, decline or withdraw employers. Delete account |
 | Employers | **Jobs**: post and edit jobs, set status, ranked candidates, one-tap shortlist. **Candidate profile**: anonymised until unlocked, with the contact request, fee terms and unlock flow. **Search** without a job. **Shortlists** with status and notes. **Fees**: current terms and everyone unlocked |
 | Admins | Publish placement terms, find and suspend or reactivate accounts, check uploaded documents, activity log, invite admins |
 
-**Privacy page.** `web/privacy.html` is built from the published part of `docs/PRIVACY_POLICY.md` (not the notes for your lawyer). After editing the policy, run `python -m privacy_page` in `python/`; a test fails if the page and the policy don't match. While the policy still has `[placeholders]`, the page says it's a draft and highlights them.
+**Privacy policy and candidate terms.** `web/privacy.html` (at `/privacy`) and `web/terms.html` (at `/terms`) are built from the published parts of `docs/PRIVACY_POLICY.md` and `docs/CANDIDATE_TERMS.md` (not the notes for your lawyer). After editing either, run `python -m legal_pages` in `python/`; a test fails if a page and its document don't match. While a document still has `[placeholders]`, its page says it's a draft and highlights them.
+
+**Agreeing to the candidate terms.** Candidates must tick "I agree to the candidate terms" to sign up; the server records which version they agreed to and when (`terms_agreements`), and it's in their data download. The version is the `Version N.` line at the top of the terms. Raise it for any change candidates must agree to again: every candidate is then shown an "Our candidate terms" screen at their next visit and can't use the app until they agree (they can still reach their account page to download their data or delete the account). Employers agree to the placement terms before unlocking a candidate instead.
 
 **Look.** Mine-site signage: slate and concrete grey, with safety orange used only for actions. Type is Barlow, which is modelled on road signage and served from `web/fonts` (licence in `OFL-Barlow.txt`). The one bold element is the licence ticket: a hi-vis stripe and a large expiry date that turns amber within 90 days and is struck through once expired. Licence, qualification and skill boxes suggest common names from `db/catalog_seed.json`, so candidates and jobs use the same wording and match. Location is chosen by state for the same reason.
 

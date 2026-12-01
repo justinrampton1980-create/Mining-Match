@@ -42,6 +42,7 @@ route('/unsubscribe', authViews.unsubscribe, { public: true, anyone: true, title
 route('/forgot-password', authViews.forgot, { public: true, title: 'Reset your password' });
 route('/reset-password', authViews.reset, { public: true, anyone: true, title: 'Choose a new password' });
 route('/account', accountViews.account, { roles: ALL, title: 'Account' });
+route('/accept-terms', authViews.acceptTerms, { roles: ['candidate'], title: 'Candidate terms' });
 
 route('/profile', candidateViews.profile, { roles: ['candidate'], title: 'Your profile' });
 route('/matches', candidateViews.matches, { roles: ['candidate'], title: 'Jobs for you' });
@@ -85,6 +86,9 @@ async function render({ soft = false, focus = null } = {}) {
   if (r.public && me && !r.anyone) return go(HOME[me.role]);
   if (!r.public && !me) return go('/login');
   if (r.roles && !r.roles.includes(me.role)) return go(HOME[me.role]);
+  // A candidate must agree to the current terms before using the app (they may still see their account to leave).
+  if (me && me.terms_required && !r.public && path !== '/accept-terms' && path !== '/account') return go('/accept-terms');
+  if (me && !me.terms_required && path === '/accept-terms') return go(HOME[me.role]);
 
   const id = ++renderCount;
   const main = document.getElementById('main');

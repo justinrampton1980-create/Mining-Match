@@ -312,3 +312,4 @@ main.policy { max-width: 760px; padding-bottom: 48px; }
 .policy li > ul { margin: .35em 0 0; }
 .policy .scroll-x { margin: 0 0 1em; }
 .placeholder { background: var(--warn-bg); color: var(--warn); border-radius: 3px; padding: 0 2px; }
+.narrow { max-width: 640px; }
