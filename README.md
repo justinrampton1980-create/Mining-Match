@@ -24,7 +24,8 @@ mining-match/
   python/api.py                    python/test_api.py
   python/billing.py                python/test_billing.py   (placement fees, invoices)
   python/reminders.py              python/test_reminders.py (licence expiry reminders)
-  python/daily.py                  (the daily job: reminders, then invoices)
+  python/daily.py                  (the daily job: reminders, invoices, unused accounts)
+  python/inactive_accounts.py      python/test_inactive_accounts.py (remove unused accounts)
   python/test_web.py               (browser tests of the web app)
   python/requirements.txt
   db/catalog_seed.json             (common licence, qualification and skill names)
@@ -175,7 +176,7 @@ ranked = ac.rank_candidates_for_job(conn, me, job_id, eligible_only=True)
 - **First admin.** Create the first admin from a command line (see "Running the API"). This only works while no admin exists. After that, admins invite admins through the API.
 - **Two-factor for admins.** `POST /auth/login` gives admins `{two_factor: "required" | "setup", challenge}` instead of a session. Finish with `POST /auth/login/two-factor` (code or recovery code), or on the first login `POST /auth/two-factor/setup` then `POST /auth/two-factor/setup/confirm`. See `python/two_factor.py`.
 
-**Upgrading an existing database:** run the files in `db/migrations/` in order, once each (`001_access_control.sql`, `002_auth_and_fees.sql`, `003_billing.sql`, `004_licence_reminders.sql`, `005_two_factor.sql`, then `006_monitoring.sql`). New databases get everything from `schema.sql`; the app also creates 005's new tables on start-up. Migration 002 marks existing accounts as confirmed so nobody is locked out.
+**Upgrading an existing database:** run the files in `db/migrations/` in order, once each (`001_access_control.sql`, `002_auth_and_fees.sql`, `003_billing.sql`, `004_licence_reminders.sql`, `005_two_factor.sql`, `006_monitoring.sql`, then `007_account_activity.sql`). New databases get everything from `schema.sql`; the app also creates the new tables from 005 and 007 on start-up. Migration 002 marks existing accounts as confirmed so nobody is locked out.
 
 ## HTTP API
 
@@ -313,6 +314,7 @@ It also covers a wrong password and a full password reset, and fails on any scri
 | `MM_PAYMENT_TERMS_DAYS` | Days to pay (default 14) |
 | `MM_INVOICE_PREFIX` | Invoice number prefix (default `MM`) |
 | `MM_TIMEZONE` | For invoice dates and reminder days (default `Australia/Brisbane`) |
+| `MM_INACTIVE_DAYS`, `MM_INACTIVE_WARNING_DAYS` | Unused accounts: days without a login before the warning email (default 730), and days from the warning to removal (default 30). See "Unused accounts" |
 
 **Daily job.** Scheduled invoices are issued by the daily job, `python -m daily` (see "Daily job" below). Admins can also issue them from Admin > Invoices.
 
@@ -340,10 +342,24 @@ It also covers a wrong password and a full password reset, and fails on any scri
 
 ## Daily job
 
-`python -m daily` runs, in order: licence expiry reminders, then scheduled invoices whose date has come (if invoicing is set up). Run it once a day with the same settings as the server (`MM_DB`, `MM_BASE_URL`, mail and billing settings), for example from cron at 6:50am Brisbane time:
+`python -m daily` runs, in order: licence expiry reminders, scheduled invoices whose date has come (if invoicing is set up), then the clean-up of unused accounts. Run it once a day with the same settings as the server (`MM_DB`, `MM_FILES`, `MM_BASE_URL`, mail and billing settings), for example from cron at 6:50am Brisbane time:
 
 ```
 50 6 * * *  cd /app/python && python -m daily
 ```
 
-Both parts are safe to run more than once a day. `python -m billing issue-due` still works on its own.
+Every part is safe to run more than once a day. `python -m billing issue-due` still works on its own.
+
+## Unused accounts
+
+`python/inactive_accounts.py`, run by the daily job. The privacy policy promises that accounts nobody uses are removed (Australian Privacy Principle 11.2: don't keep personal information you no longer need).
+
+- **Warning:** an account with no login for 2 years (`MM_INACTIVE_DAYS`, default 730) is emailed: log in by a date 30 days away (`MM_INACTIVE_WARNING_DAYS`, default 30) or the account will be removed.
+- **Logging in** at any time restarts the 2 years and cancels a warning. Every login records the time, including admins' two-factor logins.
+- **Removal**, if there's still no login when the 30 days are up:
+  - a **candidate** is deleted exactly as by "Delete my account": profile, licences, work history and uploaded documents, including the files. Introductions, hires and invoices are kept.
+  - an **employer** is closed exactly as by "Close account": sign-in, contact details, jobs, shortlists, notes and contact requests are removed, and company details, introductions, hires and invoices are kept. An employer with an unpaid or scheduled invoice is **held** instead, and named in the daily job's output every day until the invoice is settled.
+  - **admin** accounts are never removed automatically. The daily job lists any unused for 2 years.
+- **Switching it on is safe:** an account the job hasn't seen before starts counting from that day, so an old database doesn't send warnings the first time it runs.
+- **Failed warning emails** aren't recorded, so they're tried again the next day and the 30 days only start once one gets through. The job then exits with status 1.
+- Removals are written to the activity log: `candidate.delete` and `employer.close` with the reason, and a daily `accounts.inactive` summary.

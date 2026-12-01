@@ -46,7 +46,9 @@ Test results at this commit: **283 Python tests** (including 2 full browser test
 
 **Employer account closure.** Employers close their own account from the account page, with their password; admins can close one on request. The sign-in, password, contact name, phone and billing email are removed, all jobs close, and shortlists (with their notes) and contact requests are deleted. Company name, ABN, introductions, hires, invoices and accepted fee terms are kept as business records. Closing is refused while an invoice is unpaid or still to be issued. A closed account can't be reactivated; the email can sign up again.
 
-**Daily job.** `python -m daily` sends reminders, then issues invoices that are due.
+**Unused accounts removed.** After 2 years without a login the person is emailed; if they still haven't logged in 30 days later, a candidate account is deleted (with its files) and an employer account closed, the same way as doing it themselves. Employers owing an invoice are held and listed; admins are never removed automatically. Logging in cancels it. Both periods are settings.
+
+**Daily job.** `python -m daily` sends reminders, issues invoices that are due, then warns or removes unused accounts.
 
 ## Not built yet
 

@@ -1065,7 +1065,30 @@ def close_employer(conn, principal, employer_id: str, *, password: Optional[str]
         raise dl.DataError("this account is already closed")
     if p.role == "employer" and not auth.verify_password(str(password or ""), row["password_hash"]):
         raise auth.InvalidCredentials("your password is wrong")
-    user_id = row["user_id"]
+    result = _close_employer_records(conn, employer_id, row["user_id"])
+    note = "closed by the employer" if p.role == "employer" else "closed by an admin" + (f": {reason}" if reason else "")
+    _ok(conn, p, action, "employer", employer_id, note)
+    return result
+
+
+def close_inactive_employer(conn, employer_id: str, detail: str) -> dict:
+    """The daily job (no user): close an employer account nobody has used (inactive_accounts.py).
+
+    Same steps and the same refusal while an invoice is owed as close_employer.
+    """
+    row = conn.execute("SELECT e.user_id, u.email FROM employers e JOIN users u ON u.id = e.user_id "
+                       "WHERE e.id = ?", (employer_id,)).fetchone()
+    if row is None:
+        raise dl.NotFoundError(f"employer not found: {employer_id}")
+    if is_closed_email(row["email"]):
+        raise dl.DataError("this account is already closed")
+    result = _close_employer_records(conn, employer_id, row["user_id"])
+    _ok(conn, None, "employer.close", "employer", employer_id, detail)
+    return result
+
+
+def _close_employer_records(conn, employer_id: str, user_id: str) -> dict:
+    """Remove an employer's sign-in and personal details, keep business records (see close_employer)."""
     # Take the write lock BEFORE counting what is owed, and count and close in one transaction: otherwise an
     # invoice recorded between the count and the closure would be missed, and the closure would commit anyway.
     if not conn.in_transaction:
@@ -1093,8 +1116,6 @@ def close_employer(conn, principal, employer_id: str, *, password: Optional[str]
     except BaseException:
         conn.rollback()  # a refusal must not leave the write lock held
         raise
-    note = "closed by the employer" if p.role == "employer" else "closed by an admin" + (f": {reason}" if reason else "")
-    _ok(conn, p, action, "employer", employer_id, note)
     return {"closed": True, "jobs_closed": jobs, "shortlists_removed": lists, "contact_requests_removed": requests}
 
 

@@ -319,6 +319,14 @@ def update_candidate(conn: sqlite3.Connection, candidate_id: str, **fields: Any)
             raise NotFoundError(f"candidate not found: {candidate_id}")
 
 
+def record_login(conn: sqlite3.Connection, user_id: str, now: int) -> None:
+    """Note a login: restarts the inactivity clock and cancels any removal warning. Doesn't commit."""
+    conn.execute(
+        "INSERT INTO account_activity (user_id, last_login_at) VALUES (?, ?) "
+        "ON CONFLICT (user_id) DO UPDATE SET last_login_at = excluded.last_login_at, warned_at = NULL, "
+        "delete_after = NULL", (user_id, now))
+
+
 def delete_candidate(conn: sqlite3.Connection, candidate_id: str) -> list:
     """Delete a candidate, their login and everything attached (privacy / account removal).
 

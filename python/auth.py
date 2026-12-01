@@ -407,6 +407,7 @@ def _insert_session(conn, user_id: str, role: str) -> dict:
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
         (_hash_token(token), user_id, now, now + SESSION_MAX_SECONDS, now),
     )
+    dl.record_login(conn, user_id, now)  # keeps the account from being removed as unused (inactive_accounts.py)
     return {"token": token, "expires_at": now + SESSION_MAX_SECONDS, "user_id": user_id, "role": role}
 
 

@@ -170,7 +170,7 @@ No system is completely secure. If a data breach is likely to cause serious harm
 
 | Information | How long |
 |---|---|
-| Your profile, documents and account | Until you delete your account, or [we delete accounts after 2 years without a login, after emailing you first] |
+| Your profile, documents and account | Until you delete your account. If you don't log in for 2 years, we email you, and if you still haven't logged in 30 days later, we delete a candidate account or close an employer account. |
 | Introductions, hires, invoices and accepted fee terms | [7] years, for tax and legal records, even after an account is deleted |
 | IP addresses used to stop login abuse | 2 days |
 | Backups | 14 days |
@@ -216,7 +216,7 @@ We'll update this policy when our practices change. The date at the top shows th
 4. **OAIC guidance.** Check section 7 against the OAIC's final guidance on automated decisions (about October 2026), including whether "materially assisting" a person's decision is covered.
 5. **Review promise.** Section 7 promises a person will review a result within [30] days. Confirm that's workable.
 6. **Discrimination.** The policy says protected attributes are never used. Location and willingness to work FIFO are used. Could they be argued to stand in for protected attributes?
-7. **Retention gap (APP 11.2).** The app doesn't yet delete inactive accounts. The law requires destroying personal information once it's no longer needed. Section 12 suggests deleting accounts after 2 years without a login, after a warning email. **That needs building before the policy says it.** Otherwise remove the bracketed text, and agree on a rule. Also set a period for the activity log, which is currently kept forever.
+7. **Unused accounts (APP 11.2).** The app now removes them: after 2 years without a login the person is emailed, and 30 days later a candidate account is deleted, or an employer account closed. An employer is held while an invoice is owed. Admins are never removed automatically. Confirm 2 years and 30 days suit you; both are settings (`MM_INACTIVE_DAYS`, `MM_INACTIVE_WARNING_DAYS`). Still to decide: a period for the activity log, which is currently kept forever.
 8. **Shortlist notes (APP 12).** A candidate's data download includes notes employers wrote about them. Should any of it be held back? It's one line to remove in `python/data_export.py`.
 9. **Overseas disclosure (APP 8).** Confirm that the email provider and the backup storage are in Australia. If not, name the countries in section 9.
 10. **Business record period.** Confirm [7] years for introductions, hires and invoices. Tax law requires 5 years. Choose a period that also covers fee disputes.
@@ -237,6 +237,7 @@ If the app changes, update the policy.
 | Admins must use two-factor login | README "Two-factor for admins"; `python/two_factor.py` |
 | Virus scanning on our own server | `python/virus_scan.py` (ClamAV on the same server) |
 | Nightly encrypted backups, 14 days | `deploy/backup.sh` |
+| Unused accounts: warning after 2 years, removal 30 days later | `python/inactive_accounts.py` (`INACTIVE_DAYS`, `WARNING_DAYS`); run by `python/daily.py` |
 | Servers in Australia | `docs/DEPLOYMENT.md` |
 | Email sent through an SMTP provider | `MM_SMTP_HOST` in `deploy/env.example` |
 | Payments by bank transfer, no card processor | README "Billing"; `python/billing.py` |

@@ -412,6 +412,17 @@ CREATE TABLE IF NOT EXISTS licence_reminders (
   PRIMARY KEY (candidate_id, item_id, expiry_date, stage)
 );
 
+-- When each account last logged in, and any warning that it will be removed for not being used
+-- (python/inactive_accounts.py). An account without a row starts counting from the day the daily job
+-- first sees it, so upgrading an old database never warns anyone straight away.
+CREATE TABLE IF NOT EXISTS account_activity (
+  user_id       TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  last_login_at INTEGER NOT NULL,                -- unix seconds
+  warned_at     INTEGER,                         -- removal warning emailed; NULL when none is pending
+  delete_after  INTEGER,                         -- removed on or after this time unless they log in first
+  CHECK ((warned_at IS NULL) = (delete_after IS NULL))
+);
+
 -- --------------------------------------------------------------------- indexes
 CREATE INDEX IF NOT EXISTS idx_candidates_location     ON candidates (location);
 CREATE INDEX IF NOT EXISTS idx_candidates_active       ON candidates (is_active);

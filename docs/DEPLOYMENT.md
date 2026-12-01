@@ -10,7 +10,7 @@
 | Root or sudo access | To install Python packages, nginx, ClamAV and a service. |
 | HTTPS certificate | Logins use Secure cookies, which only work over HTTPS. |
 | Outbound SMTP or an email service | Confirmation, password reset, invoice and reminder emails. |
-| A daily scheduled task (cron) | `python -m daily` for reminders and invoices. |
+| A daily scheduled task (cron) | `python -m daily` for reminders, invoices and removing unused accounts. |
 | Server in Australia | Candidate data is personal information under the Privacy Act. Keeping it onshore avoids cross-border disclosure obligations (APP 8). |
 | Disk space for uploads and backups | Uploaded documents up to 10 MB each. |
 
