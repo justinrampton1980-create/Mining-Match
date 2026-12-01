@@ -82,7 +82,7 @@ p { margin: 0 0 .75em; max-width: 68ch; }
 }
 .nav a[aria-current="page"] { color: var(--slate); border-top-color: var(--hivis); }
 
-main { max-width: 1040px; margin: 0 auto; padding: 20px 16px calc(var(--nav-h) + 40px); }
+main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 24px; }
 main:focus { outline: none; }
 .page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .page-head h1 { margin: 0; }
@@ -97,7 +97,8 @@ section + section, .page-head ~ section { margin-top: 32px; }
   .nav a { flex: none; padding: 0 14px; color: #c9d2d7; border-top: 0; border-bottom: 3px solid transparent; height: 56px; }
   .nav a:hover { color: #fff; }
   .nav a[aria-current="page"] { color: #fff; border-bottom-color: var(--hivis); }
-  main { padding: 32px 24px 64px; }
+  main { padding: 32px 24px 32px; }
+  .site-foot { padding: 0 24px 32px; }
 }
 
 /* ----------------------------------------------------------- controls */
@@ -296,3 +297,18 @@ table.lines tr.total-row th, table.lines tr.total-row td { border-top: 2px solid
 .code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.25rem; letter-spacing: .12em; max-width: 16ch; }
 .recovery-codes { list-style: none; margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(15ch, 1fr)); gap: 8px; background: var(--concrete); border: 1px solid var(--line); border-radius: var(--radius); }
 .recovery-codes code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; }
+
+/* ------------------------------------------------------ footer and privacy page */
+/* The footer clears the phone nav bar at the bottom (the bar is fixed there). */
+.site-foot {
+  max-width: 1040px; margin: 0 auto;
+  padding: 0 16px calc(var(--nav-h) + 24px + env(safe-area-inset-bottom));
+  font-size: .9rem; color: var(--muted);
+}
+main.policy { max-width: 760px; padding-bottom: 48px; }
+.policy article > h2 { margin-top: 1.6em; }
+.policy ul { padding-left: 1.25em; margin: 0 0 .75em; max-width: 68ch; }
+.policy li { margin-bottom: .35em; }
+.policy li > ul { margin: .35em 0 0; }
+.policy .scroll-x { margin: 0 0 1em; }
+.placeholder { background: var(--warn-bg); color: var(--warn); border-radius: 3px; padding: 0 2px; }

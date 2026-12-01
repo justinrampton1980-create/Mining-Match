@@ -162,6 +162,9 @@ export async function signup(ctx) {
     h('section', { class: 'auth-hero' }, h('h1', {}, 'Create your account'),
       h('p', { class: 'lede' }, 'Candidates join free. Employers pay only when they hire someone they found here.')),
     h('section', { class: 'panel stack' }, form,
+      h('p', { class: 'small muted' }, 'We look after your details as our ',
+        h('a', { href: '/privacy', target: '_blank', rel: 'noopener' }, 'privacy policy'),
+        ' explains. Employers only get a candidate’s name and contact details after the candidate agrees.'),
       h('p', { class: 'small' }, 'Already have an account? ', h('a', { href: '#/login' }, 'Log in'))));
 }
 

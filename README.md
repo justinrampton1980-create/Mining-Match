@@ -252,10 +252,12 @@ Clients send `Authorization: Bearer <token>` from `/auth/login`. Errors: 400 bad
 
 | Who | Screens |
 |---|---|
-| Everyone | Log in, sign up (looking for work or hiring), confirm email, forgot and reset password, account (change password, log out) |
+| Everyone | Log in, sign up (looking for work or hiring), confirm email, forgot and reset password, account (change password, log out), **Privacy policy** at `/privacy` (linked in the footer of every screen and on the sign-up form) |
 | Candidates | **Profile**: licences shown as tickets with expiry status, qualifications, skills, work history, documents, details and visibility. **Jobs**: open jobs ranked for them, with what's missing. **Requests**: approve, decline or withdraw employers. Delete account |
 | Employers | **Jobs**: post and edit jobs, set status, ranked candidates, one-tap shortlist. **Candidate profile**: anonymised until unlocked, with the contact request, fee terms and unlock flow. **Search** without a job. **Shortlists** with status and notes. **Fees**: current terms and everyone unlocked |
 | Admins | Publish placement terms, find and suspend or reactivate accounts, check uploaded documents, activity log, invite admins |
+
+**Privacy page.** `web/privacy.html` is built from the published part of `docs/PRIVACY_POLICY.md` (not the notes for your lawyer). After editing the policy, run `python -m privacy_page` in `python/`; a test fails if the page and the policy don't match. While the policy still has `[placeholders]`, the page says it's a draft and highlights them.
 
 **Look.** Mine-site signage: slate and concrete grey, with safety orange used only for actions. Type is Barlow, which is modelled on road signage and served from `web/fonts` (licence in `OFL-Barlow.txt`). The one bold element is the licence ticket: a hi-vis stripe and a large expiry date that turns amber within 90 days and is struck through once expired. Licence, qualification and skill boxes suggest common names from `db/catalog_seed.json`, so candidates and jobs use the same wording and match. Location is chosen by state for the same reason.
 

@@ -564,6 +564,16 @@ class Website(ApiTest):
         self.assertEqual(self.client.get("/me").headers["content-security-policy"],
                          "default-src 'none'; frame-ancestors 'none'")
 
+    def test_privacy_page(self):
+        r = self.client.get("/privacy")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers["content-type"])
+        self.assertIn("<h1", r.text)
+        self.assertIn("How we use automated matching", r.text)
+        self.assertNotIn("Appendix", r.text)  # notes for the lawyer stay private
+        self.assertIn("script-src 'self'", r.headers["content-security-policy"])
+        self.assertIn('href="/privacy"', self.client.get("/").text)  # linked from every screen
+
     def test_email_links_open_app_screens(self):
         self.client.post("/auth/register/candidate", json={"email": "n@example.com", "password": PASSWORD, "name": "N"})
         self.assertIn("https://miningmatch.example/#/verify-email?token=", self.outbox.messages[-1]["body"])

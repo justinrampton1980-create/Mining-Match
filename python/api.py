@@ -338,7 +338,7 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
         if request.url.scheme == "https":  # behind nginx, uvicorn's --proxy-headers sets this
             response.headers["Strict-Transport-Security"] = HSTS
         path = request.url.path
-        if path == "/" or path.startswith("/assets/"):
+        if path in ("/", "/privacy") or path.startswith("/assets/"):
             response.headers["Content-Security-Policy"] = WEB_CSP
             response.headers["Cache-Control"] = "no-cache"  # reuse, but check for updates
         else:
@@ -920,6 +920,11 @@ def create_app(db_path: str, *, storage, mailer: auth.Mailer, base_url: str,
         @app.get("/", include_in_schema=False)
         def website():
             return FileResponse(Path(web_dir) / "index.html", media_type="text/html")
+
+        if (Path(web_dir) / "privacy.html").exists():
+            @app.get("/privacy", include_in_schema=False)
+            def privacy_policy():  # built from docs/PRIVACY_POLICY.md by privacy_page.py
+                return FileResponse(Path(web_dir) / "privacy.html", media_type="text/html")
 
     return app
 
