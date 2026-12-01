@@ -141,7 +141,7 @@ These go in the fields of Admin > Fee terms, not in the wording. Suggested start
 4. **Definition of Hire and the fee trigger.** Confirm it captures contract, casual, labour hire and related-company engagements and is enforceable. Also confirm the "already known Candidate" carve-out in section 5.
 5. **Fee basis for FIFO roles.** See Appendix A. The app records one "first-year base salary" figure per Hire, entered by the employer.
 6. **Guarantee.** Replacements and credits are handled by hand. The app only prints the guarantee period on invoices. Confirm the wording and the credit formula.
-7. **Late payment interest.** Choose a rate and confirm it's enforceable. The app doesn't calculate interest; it can send overdue reminders.
+7. **Late payment.** Choose an interest rate and confirm it's enforceable. The app doesn't calculate interest; it can send overdue reminders. It also doesn't automatically stop an employer with an overdue invoice from unlocking more Candidates; an admin can only suspend the whole account. Keep section 7's "may" wording, or ask for that block to be built.
 8. **Acceptance.** The app records which version an authorised user accepted, and when, before any unlock. Confirm that clickwrap acceptance is enough, and whether account sign-up should also show these terms.
 9. **Privacy obligations of employers.** Section 4 places responsibility on employers once they unlock details. Consider whether a short data-handling clause or schedule is wanted.
 10. **Notes disclosed to Candidates.** Section 4 warns that shortlist notes may be released to Candidates who ask for their data (APP 12). This matches the current data export. Confirm.
