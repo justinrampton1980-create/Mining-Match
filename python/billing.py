@@ -667,6 +667,9 @@ def send_reminder(conn, config: Optional[BillingConfig], mailer, base_url: str, 
         raise dl.DataError("reminders are only for issued, unpaid invoices")
     if invoice["last_reminder_on"] == today.isoformat():
         raise dl.DataError("a reminder was already sent today")
+    if ac.is_closed_email((invoice["buyer"] or {}).get("email")):
+        raise dl.DataError("this employer's account is closed, so there is no email address to send to: "
+                           "contact them another way")
     if not _email_invoice(mailer, base_url, invoice, reminder=True):
         raise dl.DataError("the reminder email couldn't be sent: try again later")
     with conn:
@@ -692,6 +695,8 @@ def _guarantee_text(invoice: dict) -> Optional[str]:
 
 def _email_invoice(mailer, base_url: str, invoice: dict, *, reminder: bool) -> bool:
     buyer, seller, pay = invoice["buyer"], invoice["seller"], invoice["payment"]
+    if ac.is_closed_email(buyer.get("email")):
+        return False  # a closed account has no address left to write to: an admin sends the invoice another way
     overdue = invoice["display_status"] == "overdue"
     if reminder:
         subject = f"Reminder: invoice {invoice['number']} " + ("is overdue" if overdue else f"is due {fmt_date(invoice['due_date'])}")

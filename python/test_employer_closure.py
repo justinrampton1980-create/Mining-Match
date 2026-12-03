@@ -38,7 +38,8 @@ class EmployerClosure(ApiTest):
         # A second candidate with a request still waiting.
         sh, sid2 = self.candidate("sam@example.com", "Sam Other")
         self.client.post(f"/candidates/{sid2}/contact-request", json={"job_id": job_id}, headers=eh)
-        return {"ch": ch, "cid": cid, "eh": eh, "eid": eid, "job_id": job_id, "invoice": invoice, "sh": sh}
+        return {"ch": ch, "cid": cid, "eh": eh, "eid": eid, "job_id": job_id, "invoice": invoice, "sh": sh,
+                "sid": sid2, "version": version}
 
     def row(self, sql, *params):
         conn = dl.connect(self.db)
@@ -194,6 +195,40 @@ class EmployerClosure(ApiTest):
         self.assertEqual(beta(), before)
         self.assertEqual(self.client.get("/me", headers=eh2).status_code, 200)
         self.assertEqual(self.row("SELECT phone FROM employers WHERE id = ?", eid2)["phone"], "07 4900 9999")
+
+    def test_an_admin_can_still_bill_a_closed_employer_and_nothing_is_emailed_to_it(self):
+        # On purpose. An employer who closes the account and then hires someone they were introduced to still owes the
+        # fee: the introduction, the accepted terms and the company's ABN are kept for exactly this. Refusing the hire
+        # or the invoice would turn closing an account into a way to dodge the fee. There is no address left to write
+        # to, so the invoice is issued and an admin sends it another way.
+        s = self.busy_employer()
+        self.client.put(f"/contact-releases/{s['eid']}", json={"grant": True}, headers=s["sh"])  # Sam approves...
+        r = self.client.post(f"/candidates/{s['sid']}/unlock", json={"terms_version": s["version"]}, headers=s["eh"])
+        self.assertEqual(r.status_code, 200, r.text)  # ...and is unlocked before the account closes
+        r = self.client.post(f"/employers/{s['eid']}/close", json={"password": PASSWORD}, headers=s["eh"])
+        self.assertEqual(r.status_code, 200, r.text)
+
+        r = self.client.post("/hires", headers=self.admin, json={
+            "candidate_id": s["sid"], "start_date": BILLING.today().isoformat(), "base_salary": 100000,
+            "employer_id": s["eid"]})
+        self.assertEqual(r.status_code, 201, r.text)
+        invoice = r.json()["invoice"]
+        self.assertEqual((invoice["status"], invoice["number"], invoice["buyer"]["company_name"]),
+                         ("issued", "MM-00002", "Alpha Mining"))
+        self.assertFalse(invoice["emailed"])
+
+        r = self.client.post("/invoices", headers=self.admin, json={
+            "employer_id": s["eid"], "lines": [{"description": "Final subscription month", "amount": 200}]})
+        self.assertEqual(r.status_code, 201, r.text)
+        services = r.json()
+        self.assertEqual((services["status"], services["number"]), ("issued", "MM-00003"))
+        self.assertFalse(services["emailed"])
+
+        # Nothing went to the placeholder address, and a reminder says why it can't be sent.
+        self.assertEqual([m for m in self.outbox.messages if m["to"].endswith("@closed.invalid")], [])
+        r = self.client.post(f"/invoices/{services['id']}/remind", headers=self.admin)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("account is closed", r.json()["detail"])
 
     def employer_principal(self, conn, employer_id):
         user_id = conn.execute("SELECT user_id FROM employers WHERE id = ?", (employer_id,)).fetchone()[0]

@@ -9,7 +9,7 @@ Don't open a public GitHub issue for a security problem. Email the owner of this
 **Accounts and sessions**
 - Passwords are hashed with scrypt and a random salt. They must be at least 10 characters, not a common password, and not contain the email.
 - Session tokens, email-confirmation tokens and reset tokens are random and stored only as SHA-256 hashes. A database leak doesn't reveal working sessions.
-- Sessions expire after 7 days unused or 30 days in total. Password reset ends every session; password change ends the others; suspension ends all of them straight away.
+- Sessions expire after 7 days unused or 30 days in total. Password reset ends every session; password change ends the others; suspension ends all of them straight away. A login that is still checking the password when one of those lands gets no session: the account is read again, under the database's write lock, just before the session is made.
 - Login, sign-up and reset never reveal whether an email is registered, by their answer or by how long they take.
 - Employer candidate searches and job rankings are limited to 100 an hour and 500 a day per employer, so nobody can sweep the whole candidate pool.
 - Rate limits on failed logins: 5 for one account from one IP address, or 30 from one IP address, in 15 minutes; and 100 for one account in an hour from all addresses together. Someone else guessing at an account can't lock its owner out. Emails sent are limited too.
