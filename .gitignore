@@ -25,6 +25,3 @@ shots/
 .idea/
 .vscode/
 node_modules/
-
-# Personal bank statements (never commit)
-tools/statement_transfers/private/
